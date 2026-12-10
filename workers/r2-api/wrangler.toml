@@ -5,7 +5,7 @@
 name = "sirek-r2-api"
 main = "src/index.ts"
 compatibility_date = "2026-12-01"
-account_id = "ISI_ACCOUNT_ID_ANDA"
+account_id = "8581aadb4dd0d951d030d392966892d2"
 
 # Binding bucket R2 (private). Dokumen pelamar hanya diakses via Worker.
 [[r2_buckets]]
@@ -14,7 +14,7 @@ bucket_name = "sirek-documents"
 
 # Environment variables non-rahasia
 [vars]
-SUPABASE_URL = "https://XXXXXXX.supabase.co"
+SUPABASE_URL = "https://hwotfzyteennofgvaesm.supabase.co"
 
 # Secrets (atur dengan: npx wrangler secret put <NAMA>)
 # SUPABASE_SERVICE_ROLE_KEY  -> service role key Supabase (HANYA server)
