@@ -1,0 +1,15 @@
+name = "sirek-docs-worker"
+main = "src/index.js"
+compatibility_date = "2024-12-01"
+
+# R2 binding — bucket privat dokumen pelamar
+[[r2_buckets]]
+binding = "DOCS"
+bucket_name = "sirek-documents"
+
+# Secret diset via: wrangler secret put <NAMA>
+#  - SUPABASE_JWT_SECRET        (untuk verifikasi token pengguna)
+#  - SUPABASE_SERVICE_ROLE_KEY  (untuk metadata — JANGAN pernah ke frontend)
+# Vars non-rahasia diset via wrangler vars put / dashboard:
+#  - SUPABASE_URL, R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_BUCKET
+# R2_ACCESS_KEY_ID & R2_SECRET_ACCESS_KEY juga bisa sebagai secret (disarankan).

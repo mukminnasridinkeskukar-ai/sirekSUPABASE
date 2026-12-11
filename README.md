@@ -1,122 +1,78 @@
-# SIREK - Sistem Rekrutmen Kesehatan
+# SIREK — Sistem Rekrutmen Kesehatan
+Platform digital rekrutmen tenaga medis & tenaga kesehatan **Dinas Kesehatan Kabupaten Kutai Kartanegara**.
 
-Platform rekrutmen tenaga kesehatan yang aman, cepat, hemat bandwidth, dan siap
-produksi: pendaftaran pelamar, verifikasi berkas terpusat, CBT, tes kesehatan,
-wawancara, rekapitulasi, hingga publikasi hasil - dengan enam peran pengguna,
-audit log menyeluruh, dan perlindungan data berbasis Row Level Security.
+Alur lengkap: pengumuman lowongan → pendaftaran & unggah dokumen → verifikasi administrasi (MS/TMS) →
+uji kompetensi CBT → tes skill → wawancara → tes kesehatan → rekapitulasi & pemeringkatan →
+penetapan hasil → pengumuman — semuanya terekam audit.
 
-## Arsitektur
+## Arsitektur (Single Source of Truth)
 
-```
-+----------------+        +-------------------+        +---------------------+
-|  Cloudflare    |  --->  |  Supabase         |        |  Cloudflare R2      |
-|  Pages         |  Auth  |  PostgreSQL +     |  RPC   |  (bucket privat)    |
-|  (frontend     |  Data  |  Auth + RLS       |        |  dokumen pelamar    |
-|  statis SPA)   | -----> |                   |        |                     |
-+----------------+        +-------------------+        +---------------------+
-        |                                                        ^
-        |                    +------------------------------+    |
-        +------------------> |  Cloudflare Workers           | ---+
-        (VITE_DOC_API_URL)   |  sirek-r2-api (signed URL)    |
-                             +------------------------------+
-        GitHub  ->  Cloudflare Pages (deployment otomatis per push)
-```
-
-- **Frontend**: Vite + React 19 + TypeScript + Tailwind CSS v4. Output statis,
-  code splitting per halaman, ikon SVG (lucide), grafik SVG ringan buatan sendiri,
-  font sistem (tanpa unduhan webfont) - dirancang untuk Lighthouse 90+ dan jaringan seluler.
-- **Database & Auth**: Supabase PostgreSQL. Seluruh akses data tunduk pada RLS;
-  operasi penting lewat fungsi RPC `SECURITY DEFINER` (lihat `supabase/migrations`).
-- **Dokumen**: Cloudflare R2 bucket privat. Metadata saja di PostgreSQL; berkas
-  hanya diakses melalui signed URL berjangka pendek dari Cloudflare Worker.
-- **Tidak menggunakan**: Vercel, Firebase, penyimpanan dokumen di PostgreSQL,
-  maupun penempatan Service Role Key / kredensial R2 di frontend.
-
-## Peran pengguna
-
-| Peran | Ruang lingkup |
-|---|---|
-| Pelamar | Registrasi, biodata, memilih lowongan, unggah dokumen, status verifikasi, sanggah, jadwal & hasil CBT/tes kesehatan/wawancara, hasil akhir, bukti pendaftaran |
-| Verifikator Berkas | Antrian verifikasi, periksa dokumen (setujui/tolak/minta perbaikan + catatan), riwayat, proses sanggah |
-| Tim Penguji | Bank soal & CBT, jadwal & peserta, kehadiran, input nilai, hasil pengujian, tes kesehatan |
-| Tim Pewawancara | Jadwal wawancara, peserta, input nilai rubrik 5 komponen, riwayat penilaian |
-| Kepala Dinas | Dashboard eksekutif, rekapitulasi nilai, persetujuan hasil, publikasi hasil, laporan CSV |
-| Super Admin | Pengguna & role, instansi, periode, tahapan seleksi (tanpa ubah kode), lowongan, monitor dokumen, distribusi berkas, broadcast notifikasi, audit log, pengaturan sistem |
-
-Prinsip **Least Privilege** ditegakkan di dua lapis: menu/aksi di frontend
-(`src/lib/rbac.ts`) dan kebijakan RLS + RPC di server.
-
-## Mode Demo vs Produksi
-
-Aplikasi berjalan otomatis dalam dua mode berdasarkan environment variables:
-
-| Kondisi | Mode | Perilaku |
+| Kebutuhan | Layanan | Kode di repo |
 |---|---|---|
-| `VITE_SUPABASE_URL` kosong | **DEMO** | Data tersimpan di browser (localStorage + IndexedDB); akun contoh tersedia di halaman masuk (kata sandi: `demo123`); banner "MODE DEMO" tampil di header |
-| `VITE_SUPABASE_URL` + `VITE_SUPABASE_ANON_KEY` terisi | **PRODUKSI** | Supabase + RLS + Worker R2 aktif; banner demo hilang |
+| Database & Auth & RLS | Supabase PostgreSQL | `supabase/migrations/` |
+| Penyimpanan dokumen (privat) | Cloudflare R2 | `worker/` |
+| Proxy dokumen (upload/download/delete, signed URL) | Cloudflare Workers | `worker/src/index.js` |
+| Hosting frontend | Cloudflare Pages | `public/` |
+| Source code & version control | GitHub | seluruh repo |
 
-Mode demo hanya untuk pratinjau/pelatihan dan tidak pernah menyentuh server.
+Frontend adalah SPA statis **tanpa build step** (HTML/CSS/JS murni, routing hash) — deployable langsung
+ke Cloudflare Pages. Tidak ada `localStorage` sebagai database; mode demo (jika kredensial belum diisi)
+hanya pratinjau in-memory yang berlabel jelas.
 
-## Struktur proyek
+## Struktur
 
 ```
-src/
-  lib/            types, RBAC, label tahapan, konteks auth/tema
-  lib/data/       kontrak DataSource + adapter demo + adapter Supabase
-  components/     design system (ui, DataTable, charts SVG), AppShell
-  pages/          auth, shared, applicant, verifier, examiner,
-                  interviewer, head, admin (lazy per halaman)
-supabase/
-  migrations/     0001 schema, 0002 fungsi bisnis (RPC), 0003 RLS, 0004 seed,
-                  0005 perbaikan keamanan & RLS (idempotent)
-workers/r2-api/   Cloudflare Worker signed URL R2 + wrangler.toml
-docs/             INSTALASI, DEPLOYMENT, API
-public/           _headers (cache & keamanan; SPA fallback diset wrangler)
+sirek/
+├── public/                 # frontend statis (deploy ke Pages)
+│   ├── index.html
+│   ├── css/app.css         # design system "Healthcare Government Premium"
+│   ├── js/                 # config, utils, store (2 backend), ui kit, router, app shell
+│   └── views/              # public, applicant, cbt, recruiter, admin
+├── supabase/migrations/    # skema penuh: 46 tabel, RLS, fungsi bisnis, seed
+├── worker/                 # Cloudflare Worker R2 + wrangler.toml
+├── scripts/                # build-config.sh (env → config.js untuk Pages)
+├── tests/                  # pengujian nyata: database (PGlite), worker, UI (bukti + hasil)
+└── docs/                   # arsitektur, database+ERD, deployment, keamanan, operasi, manual
 ```
 
-## Menjalankan secara lokal
+## Mulai cepat (pratinjau tanpa kredensial)
+
+Buka `public/index.html` melalui server statis apa pun — aplikasi mendeteksi konfigurasi belum diisi
+dan menawarkan **Mode Demo** (data contoh di memori, berlabel, tidak tersimpan).
 
 ```bash
-cp .env.example .env.local   # kosongkan saja untuk mode demo
-npm install
-npm run dev                  # http://localhost:3000
+cd public && python3 -m http.server 8080
+# buka http://localhost:8080 → tombol "Masuk" → akun demo pelamar / tim rekrutmen / superadmin
 ```
 
-Pratinjau tanpa konfigurasi apa pun langsung berjalan dalam MODE DEMO.
+## Mulai cepat (produksi)
 
-## Perintah penting
+Ikuti `docs/DEPLOYMENT.md` langkah demi langkah: Supabase (migrasi + Auth + RLS) → bucket R2 →
+Worker (secret) → Pages (GitHub). Kredensial tidak pernah masuk kode sumber — semuanya via
+environment variables (`scripts/build-config.sh` menolak deploy bila placeholder belum diganti).
 
-| Perintah | Fungsi |
-|---|---|
-| `npm run dev` | Server pengembangan (port 3000) |
-| `npm run build` | Build produksi ke `dist/` (output statis untuk Pages) |
-| `npm run typecheck` | Pemeriksaan TypeScript ketat |
-| `cd workers/r2-api && npx wrangler deploy` | Deploy Worker R2 API |
+## Pengujian (sudah dijalankan, bukti di `tests/`)
 
-## Dokumentasi lanjutan
+| Suite | Perintah | Hasil |
+|---|---|---|
+| Database (skema, RLS lintas peran, CBT, rekapitulasi, audit) | `cd tests/pg && npm i && node run-tests.mjs` | **73 PASSED / 0 FAILED** |
+| Worker R2 (JWT, upload, otorisasi, signed URL, delete) | `cd tests/worker && npm i && node worker.test.mjs` | **16 PASSED / 0 FAILED** |
+| UI end-to-end (3 peran, CBT, dokumen, responsif 375px) | `docs/TEST_REPORT.md` § UI | Lulus; 0 error konsol |
 
-- [Instalasi & konfigurasi Supabase](docs/INSTALASI.md)
-- [Deployment GitHub -> Cloudflare Pages](docs/DEPLOYMENT.md)
-- [Referensi API (Worker + RPC + tabel)](docs/API.md)
+## Dokumentasi
 
-## Keamanan
+- `docs/ARCHITECTURE.md` — arsitektur & keputusan desain
+- `docs/DATABASE.md` — skema, ERD, kamus tabel
+- `docs/SECURITY.md` — matriks RLS, model ancaman, hasil uji keamanan
+- `docs/DEPLOYMENT.md` — langkah deploy lengkap (Supabase/R2/Workers/Pages)
+- `docs/OPERATIONS.md` — backup, restore, pemeliharaan, troubleshooting, runbook
+- `docs/USER_MANUAL.md` — manual pelamar, tim rekrutmen, superadmin
+- `docs/TEST_REPORT.md` — bukti pengujian seluruh suite
+- `docs/AUDIT_REPORT.md` — hasil audit awal & rencana pengembangan
 
-- RLS aktif pada seluruh tabel; pengguna hanya membaca data miliknya atau
-  data operasional sesuai peran.
-- Perubahan status alur seleksi (verifikasi, nilai, persetujuan, publikasi)
-  hanya melalui fungsi server yang memvalidasi peran dan aturan bisnis.
-- Dokumen: bucket privat, signed URL berumur pendek (GET 5 menit, PUT 10 menit),
-  validasi MIME/ukuran, object key UUID (bukan nama berkas asli), audit akses.
-- Audit log append-only; pengguna biasa tidak dapat menulis/mengubahnya.
-- Secret (Service Role Key, JWT secret, kredensial R2) hanya di Worker dan
-  Cloudflare Pages env - tidak pernah dikirim ke browser.
+## Aturan penting
 
-## Efisiensi bandwidth
-
-- Code splitting per halaman; bundle vendor awal ~17 KB gzip.
-- Grafik SVG buatan sendiri (tanpa library visualisasi besar).
-- Font sistem, tanpa gambar latar, ikon SVG tree-shaken.
-- Semua daftar dipaginasi + kolom dipilih eksplisit (tanpa `SELECT *`),
-  pencarian dengan debounce 400 ms, tanpa polling, tanpa realtime otomatis.
-- Metadata dokumen tampil lebih dulu; pratinjau/unduhan hanya saat diminta.
-- Cache `immutable` untuk aset ber-hash via `public/_headers`.
+- Kunci jawaban CBT tidak pernah dikirim ke frontend (RPC server-side).
+- Dokumen hanya lewat Worker: bucket privat, signed URL 5 menit, validasi mime/ukuran.
+- Semua perubahan nilai/keputusan terekam `audit_logs` (append-only).
+- Service role key & secret hanya di lingkungan server (Worker) — tidak pernah di frontend.

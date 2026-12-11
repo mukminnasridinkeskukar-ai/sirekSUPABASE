@@ -1,9 +1,6 @@
-skills/
 node_modules/
-dist/
+tests/pg/node_modules/
+tests/worker/node_modules/
+*.dump
+backup/
 .wrangler/
-.env
-.env.local
-.env.*.local
-.DS_Store
-*.log

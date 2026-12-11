@@ -1,0 +1,40 @@
+# Ringkasan Pengujian UI (Headless Browser)
+Tanggal: 2026-12-11 · Alat: agent-browser (Chromium headless) · Server statis lokal (no-store)
+
+## Hasil
+
+| Area | Skenario | Hasil |
+|---|---|---|
+| Halaman publik | Beranda, Periode, Lowongan (list+detail), Persyaratan, Jadwal, Pengumuman, Panduan, Profil SIREK, Login, Registrasi | Semua tampil, tanpa error konsol |
+| Login demo | 3 akun (pelamar/rekrutmen/superadmin) | Berhasil, diarahkan sesuai peran |
+| Identitas pelamar | Isi NIK (validasi 16 digit) + simpan | Tersimpan; dashboard menampilkan "Lengkap" |
+| Buat lamaran | Daftar formasi Perawat Pelaksana → draft | Berhasil, redirect ke kelola lamaran |
+| Validasi kirim | Kirim tanpa dokumen | Ditolak dengan daftar 5 dokumen wajib |
+| Unggah dokumen | 4 PDF + 1 PDF untuk Pas Foto | 4 berhasil; PDF Pas Foto DITOLAK (mime tidak diizinkan) — validasi bekerja |
+| Unggah ulang | PNG untuk Pas Foto | Berhasil → 5/5 dokumen wajib lengkap |
+| Kirim lamaran | Konfirmasi → status submitted | Berhasil |
+| Gate CBT | Pelamar status submitted membuka CBT | Ditolak: "belum MS administrasi" (aturan bekerja) |
+| Verifikasi rekrutmen | Detail lamaran + penetapan MS + catatan | Tersimpan, status lamaran → verifikasi_ms |
+| CBT peserta | Token DEMO2026 → 8 soal teracak dari 2 bank | Mulai; payload TIDAK mengandung kunci jawaban |
+| Autosave CBT | Jawab 4 soal + jawab ulang soal pertama | 4 baris jawaban (tidak ada duplikat) |
+| Grading CBT | 3 benar / 1 salah / 4 kosong | Skor berbobot 33.33, lulus=false (passing grade 60) |
+| Token salah | Token "SALAH" | Ditolak: "Token ujian tidak valid." |
+| Ulang ujian | Setelah selesai | Ditolak: "Anda telah menyelesaikan ujian ini." |
+| Dashboard superadmin | Kartu statistik, grafik batang, donut, progres | Tampil benar (screenshot) |
+| Halaman admin | bank-soal, sesi-cbt, rekapitulasi, audit, laporan, pengguna, dokumen-r2, pengaturan | Semua tampil, tanpa error |
+| Validasi bobot | 50+30+30 | Ditolak: "Total bobot wajib tepat 100%." |
+| Simpan bobot | 40+35+25 | Tersimpan (audit log) |
+| Responsif 375px | beranda, verifikasi (tabel), admin dashboard | scrollWidth = 375 di semua halaman (tidak ada overflow horizontal) |
+
+## Perbaikan yang dihasilkan pengujian UI
+1. Alias dataset demo (nama tabel Supabase ↔ kunci demo).
+2. Alias `CFG` hilang pada 3 file view (public, recruiter, app shell).
+3. Sinkronisasi status lamaran saat verifikasi pertama kali (jalur insert demo).
+4. `submitted_at` demo terisi saat kirim lamaran.
+5. Redirect `#/beranda` ke dashboard peran bagi pengguna yang sudah masuk.
+6. Cache-busting query versi pada seluruh aset (`?v=1.0.0`).
+
+## Screenshot
+- `screens/desktop-admin-dash.png` — dashboard superadmin (desktop 1280px)
+- `screens/desktop-beranda.png` — beranda dengan mode demo berlabel
+- `screens/375-admin-dash.png` — dashboard superadmin pada viewport 375px

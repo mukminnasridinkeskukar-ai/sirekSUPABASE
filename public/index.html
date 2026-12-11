@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SIREK — Sistem Rekrutmen Kesehatan | Dinas Kesehatan Kab. Kutai Kartanegara</title>
+<meta name="description" content="Platform digital rekrutmen tenaga medis dan tenaga kesehatan Kabupaten Kutai Kartanegara">
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="css/app.css?v=1.0.0">
+<script src="js/config.js?v=1.0.0"></script>
+</head>
+<body>
+<div id="app" class="app-root">
+  <div id="boot" class="boot-screen">
+    <div class="boot-logo">SIREK</div>
+    <div class="boot-sub">Sistem Rekrutmen Kesehatan — Dinas Kesehatan Kab. Kutai Kartanegara</div>
+    <div class="boot-loading"><div class="spinner"></div></div>
+  </div>
+</div>
+<div id="toast-root" class="toast-root" aria-live="polite"></div>
+<div id="modal-root"></div>
+
+<!-- Supabase JS (CDN). Jika gagal dimuat (offline), mode demo tetap berjalan. -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"
+        onerror="window.__SUPABASE_LOAD_FAILED = true"></script>
+<script src="js/demo-data.js?v=1.0.0"></script>
+<script src="js/utils.js?v=1.0.0"></script>
+<script src="js/store.js?v=1.0.0"></script>
+<script src="js/ui.js?v=1.0.0"></script>
+<script src="js/auth.js?v=1.0.0"></script>
+<script src="js/router.js?v=1.0.0"></script>
+<script src="js/views/public.js?v=1.0.0"></script>
+<script src="js/views/applicant.js?v=1.0.0"></script>
+<script src="js/views/cbt.js?v=1.0.0"></script>
+<script src="js/views/recruiter.js?v=1.0.0"></script>
+<script src="js/views/admin.js?v=1.0.0"></script>
+<script src="js/app.js?v=1.0.0"></script>
+</body>
+</html>
