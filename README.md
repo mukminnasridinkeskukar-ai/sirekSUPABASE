@@ -71,7 +71,7 @@ supabase/
                   0005 perbaikan keamanan & RLS (idempotent)
 workers/r2-api/   Cloudflare Worker signed URL R2 + wrangler.toml
 docs/             INSTALASI, DEPLOYMENT, API
-public/           _headers (cache & keamanan), _redirects (SPA fallback)
+public/           _headers (cache & keamanan; SPA fallback diset wrangler)
 ```
 
 ## Menjalankan secara lokal

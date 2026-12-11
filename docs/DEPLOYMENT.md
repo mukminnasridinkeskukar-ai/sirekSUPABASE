@@ -37,9 +37,25 @@ VITE_DOC_API_URL=https://sirek-r2-api.<subdomain>.workers.dev
 5. Deploy. Setiap push ke `main` (produksi) atau cabang lain (preview)
    otomatis memicu build baru.
 
-File `public/_headers` dan `public/_redirects` ikut ter-deploy dan mengatur
-cache aset (`immutable` untuk berkas ber-hash), header keamanan, serta fallback
-SPA (`/* /index.html 200`) agar deep-link per halaman berfungsi.
+File `public/_headers` ikut ter-deploy dan mengatur cache aset (`immutable`
+untuk berkas ber-hash) serta header keamanan. Fallback SPA **tidak** memakai
+`_redirects`: pada jalur Workers (static assets), deep-link ditangani otomatis
+oleh `not_found_handling: "single-page-application"` yang wrangler set saat
+deployment pertama.
+
+> **Penting: jangan menambahkan kembali `public/_redirects` berisi
+> `/* /index.html 200`.** Pada Workers static assets, aturan tersebut ditolak
+> saat deploy dengan galat `Invalid _redirects configuration: Infinite loop
+> detected in this rule [code: 100324]` karena bentrok dengan penanganan HTML
+> bawaan (`html_handling` default). `_redirects` hanya diperlukan bila Anda
+> memilih jalur Pages klasik (bukan Workers).
+
+Bila proyek dibuat sebagai **Worker dengan static assets** (deployment Git
+baru Cloudflare; log build menampilkan `Executing user deploy command: npx
+wrangler deploy`), pengaturannya: Build command `npm run build`, Deploy
+command `npx wrangler deploy`, output `dist`. Wrangler otomatis mendeteksi
+Vite, membuat `wrangler.jsonc` dengan SPA handling, dan men-deploy folder
+`dist`.
 
 ## 3. Deploy Worker R2 API
 
