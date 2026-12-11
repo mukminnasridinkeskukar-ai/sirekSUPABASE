@@ -1,0 +1,17 @@
+{
+  // Konfigurasi permanen Worker frontend SIREK (static assets only).
+  // Nama "sireksupabase" = worker yang sudah ada di dashboard Cloudflare
+  // (dari log deployment 11 Des 2026); deploy akan memperbarui worker yang sama.
+  // Fallback SPA diatur di sini (bukan via _redirects — aturan itu ditolak
+  // Cloudflare API dengan error 100324 pada jalur Workers static assets).
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "sireksupabase",
+  "compatibility_date": "2026-12-08",
+  "observability": {
+    "enabled": true
+  },
+  "assets": {
+    "directory": "./dist",
+    "not_found_handling": "single-page-application"
+  }
+}
