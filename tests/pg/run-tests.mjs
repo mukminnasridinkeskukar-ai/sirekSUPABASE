@@ -10,7 +10,9 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const migDir = path.join(here, '..', '..', 'supabase', 'migrations');
+const dbDir = path.join(here, '..', '..', 'database');
+// Urutan eksekusi eksplisit (bukan alfabetis): schema → policies → seed
+const MIGRATION_FILES = ['schema.sql', 'policies.sql', 'seed.sql'];
 
 const db = new PGlite();
 let passed = 0, failed = 0;
@@ -49,10 +51,10 @@ try {
   log.push(`SHIM GAGAL: ${e.message}`);
   ok('shim', false, e.message);
 }
-const migrations = readdirSync(migDir).filter(f => f.endsWith('.sql')).sort();
+const migrations = MIGRATION_FILES;
 for (const f of migrations) {
   try {
-    await db.exec(readFileSync(path.join(migDir, f), 'utf8'));
+    await db.exec(readFileSync(path.join(dbDir, f), 'utf8'));
     log.push(`MIGRASI OK  ${f}`);
     console.log(`MIGRASI OK  ${f}`);
   } catch (e) {

@@ -4,3 +4,4 @@ tests/worker/node_modules/
 *.dump
 backup/
 .wrangler/
+core

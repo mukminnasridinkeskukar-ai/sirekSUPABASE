@@ -1,15 +1,7 @@
 SHIM OK
-MIGRASI OK  0002_core.sql
-MIGRASI OK  0003_applicants.sql
-MIGRASI OK  0004_selection.sql
-MIGRASI OK  0005_cbt.sql
-MIGRASI OK  0006_assessment.sql
-MIGRASI OK  0007_finalization.sql
-MIGRASI OK  0008_logs_settings.sql
-MIGRASI OK  0008b_helpers.sql
-MIGRASI OK  0009_rls.sql
-MIGRASI OK  0010_functions.sql
-MIGRASI OK  0011_seed.sql
+MIGRASI OK  schema.sql
+MIGRASI OK  policies.sql
+MIGRASI OK  seed.sql
 PASS  seluruh migrasi dijalankan tanpa error
 PASS  seed roles (3 peran)
 PASS  seed 5 tahapan seleksi

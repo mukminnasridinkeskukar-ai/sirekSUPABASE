@@ -1,4 +1,6 @@
-# SIREK — Panduan Deployment (Supabase + Cloudflare R2/Workers/Pages + GitHub)
+# SIREK v2 — Panduan Deployment (Supabase + Cloudflare R2/Workers/Pages + GitHub)
+
+Domain produksi: **https://sirek.sdmkdinkeskukar.org**
 
 Kredensial tidak pernah masuk kode sumber. Ikuti langkah berikut berurutan.
 Perkiraan waktu: ±1–2 jam untuk pertama kali.
@@ -15,7 +17,7 @@ git remote add origin git@github.com:<org>/sirek.git && git push -u origin main
 1. Buat project baru di <https://supabase.com> (region terdekat, mis. Singapore).
 2. **SQL Editor → New query** → jalankan isi file migrasi satu per satu sesuai urutan
    (`0002_core.sql` … `0011_seed.sql`). Cara alternatif: Supabase CLI
-   `supabase link --project-ref <ref> && supabase db push`.
+   `supabase link --project-ref <ref> && supabase db push` (file database/*.sql, urutan sama).
 3. **Authentication → Providers**: aktifkan Email. Untuk reset password, konfigurasi SMTP
    (Authentication → Emails) — default bawaan cocok untuk pengujian saja.
 4. **Authentication → URL Configuration**: isi Site URL = domain Pages Anda (untuk link reset).
@@ -55,7 +57,7 @@ wrangler vars put R2_ACCOUNT_ID <account id>
 wrangler vars put R2_BUCKET sirek-documents
 wrangler deploy
 ```
-Catat URL worker, mis. `https://sirek-docs-worker.<subdomain>.workers.dev`.
+Catat URL worker, mis. `https://sirek-docs.<subdomain>.workers.dev`.
 Uji cepat: `curl -i https://<url-worker>/download/xyz` → harus `401` tanpa token.
 
 ## 5. Cloudflare Pages (frontend)
@@ -63,14 +65,14 @@ Uji cepat: `curl -i https://<url-worker>/download/xyz` → harus `401` tanpa tok
 1. Dashboard Cloudflare → **Workers & Pages → Create → Pages → Connect to Git** → pilih repo.
 2. Konfigurasi build:
    - **Build command**: `bash scripts/build-config.sh`
-   - **Build output directory**: `public`
+   - **Build output directory**: `/` (index.html di root)
 3. **Environment variables** (Production & Preview):
    ```
    SUPABASE_URL=https://xxxx.supabase.co
    SUPABASE_ANON_KEY=<anon key>
-   WORKER_URL=https://sirek-docs-worker.<subdomain>.workers.dev
+   WORKER_URL=https://sirek-docs.<subdomain>.workers.dev
    ```
-4. Deploy. `build-config.sh` menulis `public/js/config.js` dari env —
+4. Deploy. `build-config.sh` menulis `assets/js/config.js` dari env —
    **build gagal dengan pesan jelas bila ada placeholder yang belum diisi** (mencegah
    frontend demo tak sengaja tayang sebagai produksi).
 5. Custom domain (opsional): Pages → Custom domains → tambahkan mis. `sirek.dinkes.kukarkab.go.id`.

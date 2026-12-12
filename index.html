@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SIREK — Sistem Rekrutmen Tenaga Medis dan Tenaga Kesehatan | Dinas Kesehatan Kab. Kutai Kartanegara</title>
+<meta name="description" content="SIREK — platform resmi rekrutmen tenaga medis dan tenaga kesehatan Kabupaten Kutai Kartanegara. https://sirek.sdmkdinkeskukar.org">
+<link rel="icon" href="assets/images/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="assets/css/style.css?v=2.0.1">
+<link rel="stylesheet" href="assets/css/components.css?v=2.0.1">
+<link rel="stylesheet" href="assets/css/responsive.css?v=2.0.1">
+<script src="assets/js/config.js?v=2.0.1"></script>
+</head>
+<body>
+<div id="app" class="app-root">
+  <div id="boot" class="boot-screen">
+    <div class="boot-logo">SIREK</div>
+    <div class="boot-sub">Sistem Rekrutmen Tenaga Medis dan Tenaga Kesehatan<br>Dinas Kesehatan Kabupaten Kutai Kartanegara</div>
+    <div class="boot-loading"><div class="spinner"></div></div>
+  </div>
+</div>
+<div id="toast-root" class="toast-root" aria-live="polite"></div>
+<div id="modal-root"></div>
+
+<!-- Supabase JS v2 (CDN UMD). Kegagalan CDN → layar penyiapan menampilkan panduan. -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"
+        onerror="window.__SUPABASE_LOAD_FAILED = true"></script>
+
+<!-- Harness pengujian E2E — INERT di produksi (aktif hanya dengan ?e2e=1; lihat docs/AUDIT_REPORT.md). -->
+<script src="assets/js/e2e-mock.js?v=2.0.1"></script>
+
+<!-- Modul aplikasi (urutan dependensi; tanpa bundler — lihat README §Arsitektur). -->
+<script src="assets/js/utils.js?v=2.0.1"></script>
+<script src="assets/js/ui.js?v=2.0.1"></script>
+<script src="assets/js/supabase.js?v=2.0.1"></script>
+<script src="assets/js/auth.js?v=2.0.1"></script>
+<script src="assets/js/app.js?v=2.0.1"></script>
+<script src="assets/js/public.js?v=2.0.1"></script>
+<script src="assets/js/dashboard.js?v=2.0.1"></script>
+<script src="assets/js/applicant.js?v=2.0.1"></script>
+<script src="assets/js/documents.js?v=2.0.1"></script>
+<script src="assets/js/verification.js?v=2.0.1"></script>
+<script src="assets/js/cbt.js?v=2.0.1"></script>
+<script src="assets/js/skill-test.js?v=2.0.1"></script>
+<script src="assets/js/interview.js?v=2.0.1"></script>
+<script src="assets/js/medical.js?v=2.0.1"></script>
+<script src="assets/js/results.js?v=2.0.1"></script>
+<script src="assets/js/reports.js?v=2.0.1"></script>
+<script src="assets/js/recruitment.js?v=2.0.1"></script>
+<script src="assets/js/notifications.js?v=2.0.1"></script>
+<script>
+  // Bootstrap tunggal — satu-satunya script inline pada aplikasi.
+  document.addEventListener('DOMContentLoaded', function () {
+    if (window.App && typeof window.App.boot === 'function') window.App.boot();
+  });
+</script>
+</body>
+</html>

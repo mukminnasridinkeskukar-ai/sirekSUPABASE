@@ -1,4 +1,4 @@
-# SIREK — Keamanan & Perlindungan Data
+# SIREK v2 — Keamanan & Perlindungan Data
 
 ## 1. Model ancaman utama
 

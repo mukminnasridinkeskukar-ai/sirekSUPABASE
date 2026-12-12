@@ -3,7 +3,7 @@
 # SIREK — Build config untuk Cloudflare Pages.
 # Build command: bash scripts/build-config.sh
 # Membaca env SUPABASE_URL, SUPABASE_ANON_KEY, WORKER_URL dan menulis
-# public/js/config.js. MENOLAK build bila placeholder masih tersisa
+# assets/js/config.js. MENOLAK build bila placeholder masih tersisa
 # (mencegah frontend mode-demo tayang sebagai produksi).
 # ============================================================
 set -euo pipefail
@@ -13,7 +13,7 @@ cd "$(dirname "$0")/.."
 : "${SUPABASE_ANON_KEY:?ENV SUPABASE_ANON_KEY belum diset di Cloudflare Pages}"
 WORKER_URL="${WORKER_URL:-}"
 
-cat > public/js/config.js <<EOF
+cat > assets/js/config.js <<EOF
 // Dibangun otomatis oleh scripts/build-config.sh — jangan edit manual.
 window.SIREK_CONFIG = {
   SUPABASE_URL: '${SUPABASE_URL}',
@@ -27,7 +27,7 @@ window.SIREK_CONFIG = {
 };
 EOF
 
-if grep -q "_PLACEHOLDER" public/js/config.js; then
+if grep -q "_PLACEHOLDER" assets/js/config.js; then
   echo "GAGAL: placeholder masih ada di config.js" >&2
   exit 1
 fi

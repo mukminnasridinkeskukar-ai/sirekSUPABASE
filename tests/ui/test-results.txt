@@ -1,40 +1,55 @@
-# Ringkasan Pengujian UI (Headless Browser)
-Tanggal: 2026-12-11 · Alat: agent-browser (Chromium headless) · Server statis lokal (no-store)
+# Ringkasan Pengujian UI — SIREK v2 (headless browser)
+Tanggal: 2026-12-12 · Alat: agent-browser (Chromium headless) + server statis no-store
+Cara reproduksi: `python3 scripts/serve_no_store.py 8906` lalu buka `?e2e=1&run=1`
+(harness uji — lihat docs/AUDIT_REPORT.md §keputusan; log ditangkap server via POST /e2e-log).
 
-## Hasil
+## A. Alur end-to-end menyeluruh (log mentah tersimpan — 16 langkah, SEMUA LULUS)
 
-| Area | Skenario | Hasil |
+| # | Langkah | Hasil |
 |---|---|---|
-| Halaman publik | Beranda, Periode, Lowongan (list+detail), Persyaratan, Jadwal, Pengumuman, Panduan, Profil SIREK, Login, Registrasi | Semua tampil, tanpa error konsol |
-| Login demo | 3 akun (pelamar/rekrutmen/superadmin) | Berhasil, diarahkan sesuai peran |
-| Identitas pelamar | Isi NIK (validasi 16 digit) + simpan | Tersimpan; dashboard menampilkan "Lengkap" |
-| Buat lamaran | Daftar formasi Perawat Pelaksana → draft | Berhasil, redirect ke kelola lamaran |
-| Validasi kirim | Kirim tanpa dokumen | Ditolak dengan daftar 5 dokumen wajib |
-| Unggah dokumen | 4 PDF + 1 PDF untuk Pas Foto | 4 berhasil; PDF Pas Foto DITOLAK (mime tidak diizinkan) — validasi bekerja |
-| Unggah ulang | PNG untuk Pas Foto | Berhasil → 5/5 dokumen wajib lengkap |
-| Kirim lamaran | Konfirmasi → status submitted | Berhasil |
-| Gate CBT | Pelamar status submitted membuka CBT | Ditolak: "belum MS administrasi" (aturan bekerja) |
-| Verifikasi rekrutmen | Detail lamaran + penetapan MS + catatan | Tersimpan, status lamaran → verifikasi_ms |
-| CBT peserta | Token DEMO2026 → 8 soal teracak dari 2 bank | Mulai; payload TIDAK mengandung kunci jawaban |
-| Autosave CBT | Jawab 4 soal + jawab ulang soal pertama | 4 baris jawaban (tidak ada duplikat) |
-| Grading CBT | 3 benar / 1 salah / 4 kosong | Skor berbobot 33.33, lulus=false (passing grade 60) |
-| Token salah | Token "SALAH" | Ditolak: "Token ujian tidak valid." |
-| Ulang ujian | Setelah selesai | Ditolak: "Anda telah menyelesaikan ujian ini." |
-| Dashboard superadmin | Kartu statistik, grafik batang, donut, progres | Tampil benar (screenshot) |
-| Halaman admin | bank-soal, sesi-cbt, rekapitulasi, audit, laporan, pengguna, dokumen-r2, pengaturan | Semua tampil, tanpa error |
-| Validasi bobot | 50+30+30 | Ditolak: "Total bobot wajib tepat 100%." |
-| Simpan bobot | 40+35+25 | Tersimpan (audit log) |
-| Responsif 375px | beranda, verifikasi (tabel), admin dashboard | scrollWidth = 375 di semua halaman (tidak ada overflow horizontal) |
+| 1 | Login pelamar (Supabase Auth facade) | roles=applicant ✓ |
+| 2 | Simpan identitas (NIK 16 digit) | tersimpan ✓ |
+| 3 | Daftar lowongan publik | 3 formasi ✓ |
+| 4 | Buat lamaran | status=draft, periode disalin dari lowongan (tiruan fn_application_guard) ✓ |
+| 5 | Unggah 5 dokumen wajib | 5/5 ✓ (validasi mime+ukuran aktif) |
+| 6 | Kirim lamaran | submitted ✓ |
+| 7 | Login operator; buka detail lamaran | dokumen=5, pendidikan=1 terlihat ✓ |
+| 8 | Daftar verifikasi | data sesuai penugasan ✓ |
+| 9 | Penetapan MS | status lamaran → verifikasi_ms ✓ (simulasi fn_verification_after) |
+| 10 | Pelamar melihat status MS | 1 lamaran ✓ |
+| 11 | Sesi CBT ditemukan | CBT Perawat Pelaksana Gel. I ✓ |
+| 12 | Mulai ujian (token UJI2026) | 8 soal teracak; **kunci jawaban tidak ada di payload** ✓ |
+| 13 | Autosave jawaban + jawab ulang | 4 baris, tanpa duplikat ✓ |
+| 14 | Selesai ujian | skor berbobot 33.33 (3 benar/1 salah/4 kosong) ✓ |
+| 15 | Token salah | ditolak ✓ |
+| 16 | Ulang ujian setelah selesai | ditolak ✓ |
 
-## Perbaikan yang dihasilkan pengujian UI
-1. Alias dataset demo (nama tabel Supabase ↔ kunci demo).
-2. Alias `CFG` hilang pada 3 file view (public, recruiter, app shell).
-3. Sinkronisasi status lamaran saat verifikasi pertama kali (jalur insert demo).
-4. `submitted_at` demo terisi saat kirim lamaran.
-5. Redirect `#/beranda` ke dashboard peran bagi pengguna yang sudah masuk.
-6. Cache-busting query versi pada seluruh aset (`?v=1.0.0`).
+## B. Walkthrough halaman (semua render tanpa error)
 
-## Screenshot
-- `screens/desktop-admin-dash.png` — dashboard superadmin (desktop 1280px)
-- `screens/desktop-beranda.png` — beranda dengan mode demo berlabel
-- `screens/375-admin-dash.png` — dashboard superadmin pada viewport 375px
+beranda, login, registrasi, periode, lowongan(+detail), persyaratan, jadwal, pengumuman,
+panduan, profil SIREK · admin: dashboard, periode, unit, profesi, lowongan, persyaratan,
+pengguna, penugasan, verifikasi, bank-soal, sesi-cbt, jadwal, tes skill, wawancara,
+kesehatan, rekapitulasi, keputusan, sanggahan, berita-acara, pengumuman, dokumen-r2,
+audit, laporan, pengaturan · rec: dashboard, verifikasi, penilaian×2, tes kesehatan,
+jadwal, rekap, laporan · pelamar: dashboard, profil, lamaran, lowongan, jadwal, hasil, notifikasi.
+
+## C. Perbaikan yang dihasilkan pengujian v2 (bukti perbaikan nyata)
+
+1. **Router tanpa listener hashchange** — navigasi internal tidak berfungsi → diperbaiki (ditemukan saat walkthrough UI).
+2. **Parser select embed fixture: infinite loop/OOM** pada spasi di dalam kurung dan kolom `*`
+   (halaman wedged setelah login) → parser ditulis ulang agar selalu maju; diverifikasi standalone di Node.
+3. `Views.Documents.register` tidak ada → ditambahkan (modul komponen).
+4. Referensi `Notifications` salah namespace di app.js → diperbaiki.
+5. Fixture belum meniru `fn_application_guard` & `fn_verification_after` → disimulasikan
+   (periode dari lowongan, sinkronisasi status, notifikasi) — perilaku produksi sendiri teruji di tests/pg.
+6. Daemon pengujian flaky → runner E2E berpindah ke eksekusi in-page (`?e2e=1&run=1`) dengan
+   log tahan-restart via POST ke server uji.
+
+## D. Responsif & produksi
+
+- 375px: `scrollWidth === 375` pada beranda, dashboard admin, dan tabel verifikasi — tanpa scroll horizontal.
+- Produksi (tanpa `?e2e=1`): layar **Penyiapan Konfigurasi** — tanpa data dummy apa pun (Ketentuan Mutlak §18.3).
+
+## E. Screenshot
+- `screens/v2-desktop-admin.png` — dashboard superadmin (1280px)
+- `screens/v2-375-admin.png` — dashboard superadmin (375px)
