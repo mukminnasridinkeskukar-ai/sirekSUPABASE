@@ -82,6 +82,17 @@ Alat migrasi:
 - Mencetak **laporan JSON** (`laporan-migrasi/`) + file **`sandi-awal-akun-RAHASIA.json`** (lihat kendala #1).
 - Neon **tidak dimatikan** — tetap sumber cadangan sampai verifikasi lulus dan masa paralel berakhir (ketentuan §10 poin 12).
 
+### 4b. Alternatif tanpa akses Neon: impor `users` dari CSV
+
+Bila `DATABASE_URL` Neon sudah tidak tersedia dan yang tinggal hanya ekspor **CSV** tabel `users` (mis. `public.users.loaded-rows.csv` dari aplikasi DB GUI), pakai `supabase/07-import-users-neon.sql` — hasil konversi CSV, idempotent, dijalankan di SQL Editor **setelah** `06-users-awal.sql`. Per baris CSV dibuat `auth.users` + `auth.identities` (adaptif schema — fix 428C9) + `users` (id lama dipertahankan agar dapat menautkan data lama nanti) + `profiles` untuk pelamar.
+
+Yang **tidak** dapat dipertahankan (keputusan terdokumentasi di header file):
+- **Sandi lama** — hash lama bukan bcrypt, Supabase Auth tidak bisa memverifikasinya → semua akun memakai sandi awal `v_sandi` (ganti di file sebelum Run) dan wajib diganti setelah login pertama.
+- **`foto` dataURL** (20 akun) → `null` (skema baru memakai path Storage).
+- **`unit`, `perms`** → dibuang (kosong semua di ekspor).
+
+Pengaturan penting: `v_import_pelamar` — `true` bila akun pelamar lama dipertahankan (untuk menautkan data lamaran lama / kelanjutan periode), `false` bila pelamar mendaftar ulang mandiri. Import CSV via **Table Editor → Insert → Import Data from CSV** sebaiknya **tidak** dipakai untuk tabel `users`: barisnya tidak akan terhubung ke `auth.users` (akun tidak bisa login), kolom `unit`/`perms` tidak ada di skema baru, dan `foto` dataURL ikut terimpor.
+
 ## 5. Kendala Teknis & Solusi (jujur, per ketentuan §14)
 
 | # | Kendala | Solusi yang diterapkan | Status |

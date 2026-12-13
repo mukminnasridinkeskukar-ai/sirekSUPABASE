@@ -10,6 +10,8 @@
 -- (E) OPSIONAL: akun demo — BLOK DI BAWAH SENGAJA DIKOMENTARI.
 --     Sandi demo publik tidak boleh ada di produksi. Aktifkan hanya untuk
 --     pengujian, lalu nonaktifkan/ganti sandi segera.
+--     >>> Untuk akun staf PRODUKSI (superadmin, operator, penguji,
+--     wawancara, kapdus — tanpa pelamar), gunakan 06-users-awal.sql.
 -- ============================================================
 
 -- ---------- (A) Master formasi ----------
@@ -95,8 +97,13 @@ where not exists (select 1 from periode) and not exists (select 1 from periode w
 --         acct.email, crypt('Sirek@2026', gen_salt('bf', 10)), now(),
 --         '{"provider":"email","providers":["email"]}'::jsonb,
 --         json_build_object('name', acct.nama)::jsonb, now(), now(), '', '', '', '');
---       insert into auth.identities (id, user_id, provider_id, identity_data, last_sign_in_at, created_at, updated_at, provider, email)
---       values (au, au, acct.email, json_build_object('sub', au::text, 'email', acct.email, 'email_verified', true), now(), now(), now(), 'email', acct.email);
+--       -- PENTING (fix 428C9): kolom `email` auth.identities adalah kolom
+--       -- GENERATED pada Supabase baru (diisi otomatis dari identity_data
+--       -- ->>'email') — JANGAN di-INSERT eksplisit. `provider` juga bisa
+--       -- generated di sebagian versi. provider_id = UUID user (konvensi
+--       -- GoTrue, = identity_data->>'sub'). Versi aman untuk schema baru:
+--       insert into auth.identities (id, user_id, provider_id, identity_data, last_sign_in_at, created_at, updated_at, provider)
+--       values (au, au, au::text, json_build_object('sub', au::text, 'email', acct.email, 'email_verified', true), now(), now(), now(), 'email');
 --       insert into users (id, auth_uid, name, email, role, active, roles)
 --       values (acct.id, au, acct.nama, acct.email, acct.role, true, to_jsonb(array[acct.role]::text[]))
 --       on conflict (id) do nothing;

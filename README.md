@@ -44,6 +44,8 @@ SIREK/
 │   ├── 03-rls-policies.sql ← RLS, views per-role, keanggotaan kolom sensitif
 │   ├── 04-storage.sql      ← bucket privat + kebijakan Storage
 │   └── 05-seed.sql         ← master formasi + settings + periode (+demo opsional)
+│   └── 06-users-awal.sql   ← akun awal staf: superadmin, operator, penguji, wawancara, kapdus (tanpa pelamar)
+│   └── 07-import-users-neon.sql ← (opsional) impor users dari CSV sistem lama Neon — auth.users + users + profiles
 ├── tools/
 │   ├── migrasi-neon-ke-supabase.mjs   ← migrasi data + dokumen fisik → Storage
 │   └── verifikasi-migrasi.mjs         ← cocokkan jumlah baris + uji fisik dokumen

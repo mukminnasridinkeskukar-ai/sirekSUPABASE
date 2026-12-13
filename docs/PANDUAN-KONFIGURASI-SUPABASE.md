@@ -24,6 +24,7 @@ Buka **SQL Editor** → **New query**, tempel isi file, klik **Run**. **Urutan w
 | 5 | `supabase/03-rls-policies.sql` | RLS, views per-role, keanggotaan kolom sensitif |
 | 6 | `supabase/04-storage.sql` | 3 bucket privat + kebijakan Storage |
 | 7 | `supabase/05-seed.sql` | Master formasi (19 kode profesi), settings, periode 2026, counter |
+| 8 | `supabase/06-users-awal.sql` | Akun awal staf: superadmin, operator, penguji, wawancara, kapdus (bukan pelamar) |
 
 Tanda keberhasilan: pesan `Success. No rows returned` pada setiap eksekusi. Untuk memeriksa cepat, jalankan di SQL Editor:
 
@@ -32,6 +33,21 @@ select count(*) from users;         -- 0 (belum ada akun)
 select count(*) from formasi_master; -- 19
 select * from settings;              -- 1 baris default
 ```
+
+## 2b. Buat Akun Awal Staf (bukan pelamar)
+
+`supabase/06-users-awal.sql` membuat 5 akun staf sekaligus: **superadmin, operator, penguji, wawancara, kapdus**. Pelamar sengaja **tidak** dibuat lewat SQL — mereka mendaftar sendiri lewat halaman **Daftar**, lalu baris `users` + `profiles` dibuat otomatis oleh RPC `sirek_register_profile`.
+
+Langkah:
+
+1. Buka file `supabase/06-users-awal.sql`, sunting dua hal:
+   - **Blok "DATA AKUN"** — ganti nama & email tiap baris sesuai staf instansi Anda (satu baris = satu akun; salin baris untuk menambah staf).
+   - **Variabel `v_sandi`** — ganti sandi default sebelum dijalankan.
+2. Tempel & Run di SQL Editor (setelah `05-seed.sql`). Idempotent — akun yang sudah ada dilewati, aman dijalankan ulang.
+3. Di akhir output muncul tabel verifikasi berisi seluruh akun staf (`role <> 'pelamar'`).
+4. Bagikan email + sandi awal ke staf, lalu minta mereka segera mengganti sandi setelah login pertama. Superadmin juga dapat mengganti sandi siapa pun lewat menu **Superadmin → Pengguna → Reset Kata Sandi**.
+
+> Bila email staf sudah ada di Authentication → Users (mis. dibuat manual dari dashboard), script tidak membuat ulang — cukup menautkannya ke baris `users` tanpa mengubah sandi yang sudah ada.
 
 ## 3. Ambil Kredensial Frontend
 
