@@ -302,3 +302,20 @@ revoke all on files_recycle, questions_backup, backup_log from authenticated;
 -- sequences yang dipakai klien via tabel berkolom serial (files.id)
 grant usage, select on sequence files_id_seq, files_recycle_id_seq, questions_backup_id_seq,
   backup_log_id_seq, application_status_history_id_seq, document_access_logs_id_seq to authenticated;
+
+-- ============================================================
+-- 5) HAK EKSEKUSI FUNGSI (RPC) — anti akses anon yang tak diizinkan
+-- ------------------------------------------------------------------
+-- Supabase memberikan EXECUTE default ke PUBLIC/anon/authenticated.
+-- Semua fungsi dicabut lalu diberikan kembali sesuai kebutuhan; kontrol
+-- role TETAP diperiksa di dalam fungsi (defense in depth).
+-- ============================================================
+revoke all on all functions in schema public from public, anon, authenticated;
+
+-- anon (tanpa sesi): probe status, sidik jari publik, halaman reset sandi
+grant execute on function public.sirek_health() to anon, authenticated;
+grant execute on function public.sirek_sync_fp(text) to anon, authenticated;
+grant execute on function public.sirek_reset_pass(text, text) to anon, authenticated;
+
+-- authenticated: seluruh RPC — batasan role ditegakkan di dalam fungsi
+grant execute on all functions in schema public to authenticated;

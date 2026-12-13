@@ -18,7 +18,7 @@ begin
   uname := coalesce(uname, '-');
   urole := coalesce(urole, 'server');
   row_id := 'srv-' || replace(encode(gen_random_bytes(10), 'base64'), '+', '_') || replace(encode(gen_random_bytes(2), 'base64'), '/', '_');
-  select row_hash into prev_hash from audit where src = 'server' and row_hash is not null order by ts desc, id desc limit 1;
+  select a.row_hash into prev_hash from audit a where a.src = 'server' and a.row_hash is not null order by a.ts desc, a.id desc limit 1;
   payload := row_id || '|' || coalesce(uid, 'system') || '|' || uname || '|' || urole || '|' || p_action || '|' || coalesce(p_target, '') || '|' || coalesce(p_detail, '');
   row_hash := encode(digest(coalesce(prev_hash, '') || '|' || payload, 'sha256'), 'hex');
   insert into audit (id, ts, user_id, user_name, role, action, target, detail, src, prev_hash, row_hash)
@@ -120,7 +120,7 @@ begin
     on conflict (user_id) do nothing;
   end if;
   perform sirek_log_event('AKUN_BARU_ADMIN', lower(p_email), 'Akun dibuat oleh Superadmin — role: ' || array_to_string(rs, ', ') || ' (bcrypt server-side)');
-  return json_build_object('id', u.id, 'name', u.name, 'email', u.email, 'role', u.role,
+  return json_build_object('ok', true, 'id', u.id, 'name', u.name, 'email', u.email, 'role', u.role,
     'roles', u.roles, 'active', u.active, 'created_at', u.created_at);
 end $fn$ language plpgsql security definer set search_path = public;
 
@@ -143,12 +143,14 @@ end $fn$ language plpgsql security definer set search_path = public;
 
 -- Pembaruan akun oleh Superadmin via kelola pengguna (nama/role/units/aktif/foto)
 create or replace function sirek_user_admin_upsert(p_row jsonb) returns jsonb as $fn$
-declare u users; rs text[];
+declare u users; rs text[]; cur_rs jsonb;
 begin
   if not sirek_is_superadmin() then
     raise exception 'USERS_WRITE_FORBIDDEN: Perubahan akun hanya dapat dilakukan melalui menu Profil dan Registrasi resmi.';
   end if;
-  select array_agg(x) into rs from jsonb_array_elements_text(coalesce(p_row->'roles', '[]'::jsonb)) x;
+  -- Pembaruan parsial: tanpa roles pada payload → pertahankan role eksisting
+  select roles into cur_rs from users where id = p_row->>'id';
+  select array_agg(x) into rs from jsonb_array_elements_text(coalesce(p_row->'roles', cur_rs, '[]'::jsonb)) x where x is not null;
   if rs is null or array_length(rs,1) < 1 or array_length(rs,1) > 3
      or (select count(distinct x) from unnest(rs) x) <> array_length(rs,1)
      or exists (select 1 from unnest(rs) x where x not in ('pelamar','operator','penguji','wawancara','kapdus','superadmin')) then

@@ -36,9 +36,9 @@ $fn$ language sql stable security definer set search_path = public;
 create or replace function sirek_roles() returns text[] as $fn$
 declare rs text[];
 begin
-  select coalesce(
-    (select array_agg(x) from jsonb_array_elements_text(coalesce((sirek_app_user()).roles, to_jsonb(array[(sirek_app_user()).role]::text[])) ) x),
-    array[]::text[]) into rs;
+  select array_agg(x) into rs
+    from jsonb_array_elements_text(coalesce((sirek_app_user()).roles, to_jsonb(array[(sirek_app_user()).role]::text[]))) x
+    where x is not null;
   if rs is null or array_length(rs, 1) is null then
     rs := array[coalesce((sirek_app_user()).role, 'guest')];
   end if;
@@ -49,15 +49,15 @@ begin
 end $fn$ language plpgsql stable security definer set search_path = public;
 
 create or replace function sirek_is_superadmin() returns boolean as $fn$
-  select 'superadmin' = any(sirek_roles());
+  select coalesce('superadmin' = any(sirek_roles()), false);
 $fn$ language sql stable security definer set search_path = public;
 
 create or replace function sirek_is_staff() returns boolean as $fn$
-  select sirek_role() in ('operator','penguji','wawancara','kapdus') or sirek_is_superadmin();
+  select coalesce(sirek_role() in ('operator','penguji','wawancara','kapdus') or sirek_is_superadmin(), false);
 $fn$ language sql stable security definer set search_path = public;
 
 create or replace function sirek_has_role(r text) returns boolean as $fn$
-  select r = any(sirek_roles());
+  select coalesce(r = any(sirek_roles()), false);
 $fn$ language sql stable security definer set search_path = public;
 
 -- Kewenangan unit pengguna (UBAC v1.9.0) — dibaca per permintaan
@@ -67,7 +67,7 @@ $fn$ language sql stable security definer set search_path = public;
 
 create or replace function sirek_unit_scoped() returns boolean as $fn$
   -- hanya operator/penguji/wawancara yang diikat unit; superadmin/kapdus bebas
-  select sirek_role() in ('operator','penguji','wawancara') and not sirek_is_superadmin();
+  select coalesce(sirek_role() in ('operator','penguji','wawancara') and not sirek_is_superadmin(), false);
 $fn$ language sql stable security definer set search_path = public;
 
 -- Apakah PELAMAR p (users.id) berada dalam lingkup unit pengguna aktif.
@@ -189,6 +189,8 @@ exception when others then null; end $$;
 create or replace function sirek_guard_profiles_write() returns trigger as $fn$
 declare r jsonb; old_row profiles;
 begin
+  -- Konteks tanpa sesi login (SQL Editor / alat migrasi) = operasi server-side
+  if sirek_auth_uid() is null then return new; end if;
   if sirek_has_role('superadmin') then return new; end if;      -- admin bebas memperbaiki
   if new.user_id <> sirek_app_id() then
     raise exception 'PROFILE_VALIDATION: Anda hanya dapat menyimpan biodata milik akun Anda sendiri.';
@@ -250,6 +252,10 @@ exception when others then null; end $$;
 --       (kolom lain di-revoke — lihat 03-rls-policies.sql)
 create or replace function sirek_guard_users_write() returns trigger as $fn$
 begin
+  -- Konteks tanpa sesi login (SQL Editor, alat migrasi, service role) = operasi
+  -- administratif server-side → diteruskan. Klien tanpa sesi tidak dapat
+  -- menulis lewat API (tanpa grant/RLS), jadi bypass ini aman.
+  if sirek_auth_uid() is null then return new; end if;
   if sirek_is_superadmin() then return new; end if;
   if new.id <> sirek_app_id() then
     raise exception 'USERS_WRITE_FORBIDDEN: Perubahan akun hanya dapat dilakukan melalui menu Profil dan Registrasi resmi.';
@@ -277,7 +283,9 @@ begin
        or (select count(distinct x) from unnest(rs) x) <> array_length(rs,1) then
       raise exception 'ROLES_INVALID: Kombinasi role tidak valid — maksimal 3 role per pengguna dan hanya role resmi yang diperbolehkan.';
     end if;
-    if not sirek_is_superadmin() and rs <> array['pelamar'] then
+    -- INSERT oleh pemegang sesi non-superadmin hanya boleh ber-role pelamar
+    -- (registrasi mandiri); UPDATE dengan role tetap sudah ditolak di atas.
+    if tg_op = 'INSERT' and rs <> array['pelamar'] then
       raise exception 'ROLES_FORBIDDEN: Hanya Superadmin yang dapat menetapkan role pengguna.';
     end if;
   end;
@@ -296,7 +304,7 @@ begin
   if length(new.id) > 80 or length(coalesce(new.title,'')) > 200 or length(coalesce(new.body,'')) > 1000 then
     raise exception 'NOTIF_VALIDATION: Isi notifikasi terlalu panjang.';
   end if;
-  if new.link is not null and new.link !~ '^#/([a-z0-9\-/])*$/i' then
+  if new.link is not null and new.link !~ '^#/([a-z0-9\-/]*)$' then
     raise exception 'NOTIF_VALIDATION: Tautan notifikasi tidak valid.';
   end if;
   if new.type not in ('info','ok','warn','dan','err') then

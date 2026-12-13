@@ -110,6 +110,18 @@ Rincian lengkap + checklist pengujian yang memerlukan Supabase hidup: **[DAFTAR-
 | Generator .xlsx | Unit test Node + validasi ZIP python | ✅ ZIP valid, 6 entri OOXML |
 | Permukaan API adapter | Inspeksi runtime (`window.SirekSync`, shim `fetch('api/health')`) | ✅ 31 metrik API tersedia, bentuk respons identik |
 
+## 6b. Perbaikan Hasil Pengujian Eksekusi Nyata (putaran kedua)
+
+Setelah laporan awal, seluruh SQL diuji **dieksekusi sungguhan** pada PostgreSQL 16 lokal (dengan stub `auth`/`storage` Supabase). Hasil 48/48 lulus, dan pengujian ini menemukan + memperbaiki 10 kelemahan sebelum pengguna terdampak, yang penting:
+
+1. **Celah fail-open pengecekan role** — pada sesi NULL, `sirek_is_superadmin()` mengembalikan NULL sehingga `if not <NULL>` melewati gate. Kini seluruh predikat role memakai `coalesce(..., false)` dan `sirek_roles()` menyaring elemen NULL.
+2. **EXECUTE fungsi terbuka untuk PUBLIC** — kini dicabut dan diberikan kembali: anon hanya `sirek_health`, `sirek_sync_fp`, `sirek_reset_pass`; sisanya `authenticated` (pengecekan role tetap di dalam fungsi).
+3. **Off-by-one dynamic truncation TOTP** (`get_byte` berbasis 0) — terverifikasi vektor resmi RFC 6238 (kode `287082`).
+4. Gate superadmin pada `sirek_bank_soal` + perbaikan struktur `begin/end`.
+5. Guard users/profiles kini mem-bypass konteks **tanpa sesi** (SQL Editor/migrasi/service role) sehingga penurunan superadmin pertama dan migrasi data tidak terblokir; perubahan role oleh pemegang sesi non-superadmin tetap ditolak (ROLES_FORBIDDEN).
+6. `sirek_user_admin_upsert` mendukung pembaruan parsial (tanpa `roles` → pertahankan eksisting).
+7. Perbaikan lain: `q questions%rowtype`, multi-kolom INTO di `sirek_sync_fp`, variabel `full` (kata kunci), regex tautan notifikasi, `row_hash` ambigu di `sirek_log_event`, `ok:true` pada `admin_create_user`, normalisasi skor CBT, `durMin`/`optMap`/`acakSoal`.
+
 ## 7. Yang TIDAK Bisa Diverifikasi di Sandbox
 
 Sandbox tidak memiliki project Supabase aktif, sehingga pengujian berikut **terdokumentasi sebagai checklist** (bukan klaim berhasil) dan wajib dijalankan setelah konfigurasi: registrasi/login nyata, seluruh alur role (verifikasi berkas → CBT → wawancara → kesehatan → hasil), unggah/pratinjau/unduh dokumen PDF & gambar dari Storage, RLS antar-role, migrasi data sungguhan, dan pengujian 2FA. Jangan menyatakan migrasi "berhasil" sebelum `verifikasi-migrasi.mjs` lulus dan checklist pengujian tercentang.

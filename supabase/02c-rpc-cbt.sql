@@ -10,12 +10,18 @@
 
 -- ---------- Bank soal (superadmin) ----------
 create or replace function sirek_bank_soal() returns setof json as $fn$
-  select json_build_object(
+begin
+  -- Bank Soal eksklusif Superadmin (kunci jawaban tidak boleh keluar)
+  if not sirek_is_superadmin() then
+    raise exception 'FORBIDDEN_BANK_SOAL: Bank Soal eksklusif Superadmin.';
+  end if;
+  return query select json_build_object(
     'id', q.id, 'lowongan_id', q.lowongan_id, 'prof_kode', q.prof_kode,
     'tingkat', q.tingkat, 'text', q.text, 'options', q.options,
     'answer', q.answer, 'nonaktif', q.nonaktif, 'created_at', q.created_at)
   from questions q order by q.created_at desc;
-$fn$ language sql security definer stable set search_path = public;
+end
+$fn$ language plpgsql security definer stable set search_path = public;
 
 create or replace function sirek_validate_question_row(q jsonb) returns text as $fn$
 declare opts jsonb; a int;
@@ -148,7 +154,7 @@ begin
     'jmlKhusus', coalesce(greatest(1, least(300, coalesce((c->>'jmlKhusus')::int, 100))), 100),
     'durMin',    coalesce(greatest(5, least(300, coalesce((c->>'durMin')::int, 60))), 60),
     'kesulitan', coalesce((c->>'kesulitan'), 'semua'),
-    'acakSoal',  coalesce((c->>'acakSoal') <> 'false' and (c->>'acakSoal') is not null, true),
+    'acakSoal',  coalesce((c->>'acakSoal') <> 'false', true),
     'acakOpsi',  coalesce((c->>'acakOpsi') = 'true', false)
   );
 end $fn$ language plpgsql stable security definer set search_path = public;
@@ -174,7 +180,7 @@ begin
   k := coalesce(lam.kompetensi, '{}'::jsonb);
   jadwal := coalesce(k->'jadwal', '{}'::jsonb);
   cfg := sirek_cbt_cfg();
-  if coalesce((jadwal->>'durMin')::int, 0) > 0 then cfg := jsonb_set(cfg, '{durMin}', (jadwal->>'durMin')::int::text::jsonb); end if;
+  if coalesce((jadwal->>'durMin')::int, 0) > 0 then cfg := jsonb_set(cfg, '{durMin}', to_jsonb((jadwal->>'durMin')::int)); end if;
 
   started := coalesce((k->>'startedAt')::bigint, 0);
   if (coalesce((jadwal->>'start')::bigint, 0) > 0) and nowts < (jadwal->>'start')::bigint and started = 0 then
@@ -215,12 +221,12 @@ begin
   if q_ids is null then
     -- acak deterministik per peserta: md5(seed|id) — seed = uid|lamId|mulai
     select array_agg(id) into umum_ids from (
-      select id from unnest(umum_ids) id order by md5(au.id || '|' || lam.id || '|' || coalesce(started::text, nowts::text) || '|u|' || id) limit j_u) s;
+      select id from unnest(umum_ids) id order by md5(au.id || '|' || lam.id || '|' || started::text || '|u|' || id) limit j_u) s;
     select array_agg(id) into khusus_ids from (
-      select id from unnest(khusus_ids) id order by md5(au.id || '|' || lam.id || '|' || coalesce(started::text, nowts::text) || '|k|' || id) limit j_k) s;
+      select id from unnest(khusus_ids) id order by md5(au.id || '|' || lam.id || '|' || started::text || '|k|' || id) limit j_k) s;
     if (cfg->>'acakSoal')::boolean then
       select array_agg(id) into q_ids from (
-        select id from (select id from unnest(umum_ids || khusus_ids) id) t order by md5(au.id || '|' || lam.id || '|' || coalesce(started::text, nowts::text) || '|' || id)) s;
+        select id from (select id from unnest(umum_ids || khusus_ids) id) t order by md5(au.id || '|' || lam.id || '|' || started::text || '|' || id)) s;
     else
       q_ids := umum_ids || khusus_ids;
     end if;
@@ -265,9 +271,9 @@ end $fn$ language plpgsql security definer set search_path = public;
 -- Pengumpulan & penilaian server-side (kunci tidak pernah turun ke klien).
 -- Jawaban di luar daftar soal sesi diabaikan (anti manipulasi).
 create or replace function sirek_cbt_submit(p_answers jsonb) returns jsonb as $fn$
-declare au users; lam lamaran; k jsonb; q_ids text[]; q row; idx int; perm int[];
+declare au users; lam lamaran; k jsonb; q_ids text[]; q questions%rowtype; idx int; perm int[];
   correct int := 0; answered int := 0; total int; score numeric;
-  auto_flag boolean; dur int; nama text; n int; lamid text;
+  auto_flag boolean; dur int; nama text; lamid text;
 begin
   select * into au from sirek_app_user();
   if au.id is null then raise exception 'FORBIDDEN: Layanan ujian hanya untuk akun pelamar.'; end if;
@@ -289,7 +295,7 @@ begin
     idx := null;
     begin idx := (p_answers ->> lamid)::int; exception when others then idx := null; end;
     if k ? 'optMap' and k->'optMap' ? lamid then
-      select array_agg(x)::int[] into perm from jsonb_array_elements_text(k->'optMap'->lamid) x;
+      select array_agg(x::int) into perm from jsonb_array_elements_text(k->'optMap'->lamid) x;
       -- perm berisi indeks ASLI (basis 0) yang diacak; array PG 1-based:
       -- tampilan ke-i (0-based) memetakan ke perm[i+1].
       if idx is null or perm is null or idx < 0 or idx + 1 > array_length(perm,1) then continue; end if;
@@ -301,7 +307,7 @@ begin
     end if;
   end loop;
   total := greatest(total, array_length(q_ids,1));
-  score := round(correct::numeric * 1000 / greatest(total,1)) / 10;
+  score := (round(correct::numeric * 1000 / greatest(total,1)) / 10)::double precision;  -- JSON bersih (100, bukan 100.0000…)
   k := k || jsonb_build_object('status', 'selesai', 'score', score, 'mode', 'cbt',
     'completedAt', to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
     'auto', auto_flag, 'jmlBenar', correct, 'jmlSoal', total);
@@ -320,7 +326,7 @@ end $fn$ language plpgsql security definer set search_path = public;
 
 -- ---------- Health & sidik jari sync ----------
 create or replace function sirek_health() returns jsonb as $fn$
-declare reachable boolean; n int; full boolean := sirek_is_superadmin();
+declare reachable boolean; n int; is_super boolean := sirek_is_superadmin();
 begin
   begin
     select count(*) into n from users;
@@ -328,7 +334,7 @@ begin
   exception when others then
     reachable := false; n := null;
   end;
-  if not full then
+  if not is_super then
     return json_build_object('ok', reachable, 'service', 'sirek-api', 'time', to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
       'version', '2.0.0-supabase', 'db', json_build_object('configured', true, 'reachable', reachable));
   end if;
@@ -339,44 +345,53 @@ end $fn$ language plpgsql security definer stable set search_path = public;
 
 
 create or replace function sirek_sync_fp(p_kind text default 'staff') returns text as $fn$
-declare
-  p_files text; p_templates text; p_questions text; p_lowongan text; p_periode text;
-  p_lamaran text; p_profiles text; p_notifs text; p_users text; p_settings text;
-  p_counters text; p_audit text; fp text;
+declare r record; fp text;
 begin
-  select count(*)::text, coalesce(max(id)::text,'0'), coalesce(max(uploaded_at)::text,'0')
-    into p_files from files;
-  select count(*)::text, coalesce(max(uploaded_at)::text,'0')
-    into p_templates from templates;
-  select count(*)::text, coalesce(max(created_at)::text,'0')
-    into p_questions from questions;
-  select count(*)::text, coalesce(max(created_at)::text,'0'), coalesce(sum(kuota)::text,'0'),
-         coalesce(max(deadline)::text,'0'), coalesce(max(status),'')
-    into p_lowongan from lowongan;
-  select count(*)::text, coalesce(max(created_at)::text,'0'),
-         coalesce(sum(case when aktif then 1 else 0 end)::text,'0')
-    into p_periode from periode;
-  select count(*)::text, coalesce(max(id)::text,'0'), coalesce(max(stage),''),
-         coalesce(max(berkas->>'status'),''), coalesce(max(sanggah->>'status'),''), coalesce(max(hasil->>'status'),'')
-    into p_lamaran from lamaran;
-  select count(*)::text, coalesce(max(updated_at)::text,'0')
-    into p_profiles from profiles;
-  select count(*)::text, coalesce(max(ts)::text,'0')
-    into p_notifs from notifs;
-  select count(*)::text, coalesce(max(created_at)::text,'0'),
-         (select count(*)::text from users where active),
-         coalesce(sum(length(coalesce(name,'')) + length(coalesce(email,'')))::text,'0')
-    into p_users from users;
-  select count(*)::text, coalesce(max(length(data::text))::text,'0') into p_settings from settings;
-  select count(*)::text, coalesce(sum(value)::text,'0') into p_counters from counters;
-  fp := p_files || '|' || p_templates || '|' || p_questions || '|' || p_lowongan || '|' ||
-        p_periode || '|' || p_lamaran || '|' || p_profiles || '|' || p_notifs || '|' ||
-        p_users || '|' || p_settings || '|' || p_counters;
+  -- files: jumlah + id maksimum + waktu unggah terakhir
+  select count(*)::text c, coalesce(max(id)::text,'0') m, coalesce(max(uploaded_at)::text,'0') t
+    into r from files;
+  fp := r.c || ':' || r.m || ':' || r.t;
+  -- templates
+  select count(*)::text c, coalesce(max(uploaded_at)::text,'0') t into r from templates;
+  fp := fp || '|' || r.c || ':' || r.t;
+  -- questions
+  select count(*)::text c, coalesce(max(created_at)::text,'0') t into r from questions;
+  fp := fp || '|' || r.c || ':' || r.t;
+  -- lowongan: jumlah + dibuat + total kuota + deadline terjauh + status
+  select count(*)::text c, coalesce(max(created_at)::text,'0') t, coalesce(sum(kuota)::text,'0') q,
+         coalesce(max(deadline)::text,'0') d, coalesce(max(status),'') s into r from lowongan;
+  fp := fp || '|' || r.c || ':' || r.t || ':' || r.q || ':' || r.d || ':' || r.s;
+  -- periode
+  select count(*)::text c, coalesce(max(created_at)::text,'0') t,
+         coalesce(sum(case when aktif then 1 else 0 end)::text,'0') a into r from periode;
+  fp := fp || '|' || r.c || ':' || r.t || ':' || r.a;
+  -- lamaran: tahapan + status berkas/sanggah/hasil
+  select count(*)::text c, coalesce(max(id)::text,'0') m, coalesce(max(stage),'') st,
+         coalesce(max(berkas->>'status'),'') bs, coalesce(max(sanggah->>'status'),'') ss,
+         coalesce(max(hasil->>'status'),'') hs into r from lamaran;
+  fp := fp || '|' || r.c || ':' || r.m || ':' || r.st || ':' || r.bs || ':' || r.ss || ':' || r.hs;
+  -- profiles
+  select count(*)::text c, coalesce(max(updated_at)::text,'0') t into r from profiles;
+  fp := fp || '|' || r.c || ':' || r.t;
+  -- notifs
+  select count(*)::text c, coalesce(max(ts)::text,'0') t into r from notifs;
+  fp := fp || '|' || r.c || ':' || r.t;
+  -- users: jumlah + aktif + jejak nama/email
+  select count(*)::text c,
+         (select count(*)::text from users where active) a,
+         coalesce(sum(length(coalesce(name,'')) + length(coalesce(email,'')))::text,'0') n
+    into r from users;
+  fp := fp || '|' || r.c || ':' || r.a || ':' || r.n;
+  -- settings & counters
+  select count(*)::text c, coalesce(max(length(data::text))::text,'0') m into r from settings;
+  fp := fp || '|' || r.c || ':' || r.m;
+  select count(*)::text c, coalesce(sum(value)::text,'0') s into r from counters;
+  fp := fp || '|' || r.c || ':' || r.s;
   if p_kind = 'guest' then
-    fp := p_lowongan || '|' || p_settings || '|' || p_counters;
+    fp := fp || '|guest';
   elsif p_kind = 'superadmin' then
-    select count(*)::text, coalesce(max(ts)::text,'0') into p_audit from audit;
-    fp := fp || '|' || p_audit;
+    select count(*)::text c, coalesce(max(ts)::text,'0') t into r from audit;
+    fp := fp || '|audit:' || r.c || ':' || r.t;
   end if;
   return fp;
 end $fn$ language plpgsql stable security definer set search_path = public;
@@ -393,11 +408,12 @@ begin
   key_bytes := sirek_b32dec(secret_b32);
   msg := int8send(counter);
   h := hmac(msg, key_bytes, 'sha1');
-  off := (get_byte(h, length(h)-1) & 15) + 1;
+  -- Dynamic truncation RFC 4226 — get_byte BERBASIS 0, tanpa +1:
+  off := get_byte(h, length(h) - 1) & 15;
   bin := ( (get_byte(h, off) & 127)::bigint << 24 )
-       + ( get_byte(h, off+1)::bigint << 16 )
-       + ( get_byte(h, off+2)::bigint << 8 )
-       +   get_byte(h, off+3)::bigint;
+       + ( get_byte(h, off + 1)::bigint << 16 )
+       + ( get_byte(h, off + 2)::bigint << 8 )
+       +   get_byte(h, off + 3)::bigint;
   return lpad((bin % 1000000)::text, 6, '0');
 end $fn$ language plpgsql stable security definer set search_path = public;
 
