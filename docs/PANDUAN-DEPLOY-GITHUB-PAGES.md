@@ -7,7 +7,7 @@ Seluruh langkah memakai **antarmuka web** (GitHub.com di browser). Tidak ada bar
 ## 1. Unggah Project ke GitHub
 
 1. Masuk ke [github.com](https://github.com) → tombol **＋** (kanan atas) → **New repository**.
-2. Repository name: `sirek` (bebas). Pilih **Private** (disarankan) atau Public. **JANGAN** centang "Add a README" (biarkan kosong).
+2. Repository name: `sirek` (bebas). Pilih **Public** — WAJIB, karena GitHub Pages pada akun gratis hanya meng-host repo publik (repo Private memerlukan plan berbayar). **JANGAN** centang "Add a README" (biarkan kosong).
 3. Klik **Create repository**.
 4. Pada halaman repo, klik **uploading an existing file** (tautan "uploading…") ATAU **Add file → Upload files**.
 5. Seret **seluruh isi folder `SIREK/`** (termasuk `index.html`, `css/`, `js/`, `assets/`, `supabase/`, `docs/`, `tools/`, `manifest.webmanifest`, `sw.js`, `robots.txt`, `.nojekyll`, `README.md`) ke area unggah.
@@ -22,8 +22,19 @@ Seluruh langkah memakai **antarmuka web** (GitHub.com di browser). Tidak ada bar
 2. **Build and deployment → Source**: pilih **Deploy from a branch**.
 3. **Branch**: pilih `main` dan folder **`/ (root)`** → **Save**.
 4. Tunggu 1–2 menit hingga muncul pesan **"Your site is live at …"**:
-   `https://USERNAME.github.io/sirek/`
+   `https://USERNAME.github.io/NAMA-REPO/`
 5. Buka URL tersebut → splash logo 3 detik → halaman masuk/landing tampil.
+
+### ⚠️ Troubleshooting: "Upgrade or make this repository public to enable Pages"
+
+Jika halaman **Settings → Pages** menampilkan pesan tersebut, repo masih **Private** — Pages tidak akan pernah aktif sampai visibilitas diubah. Cara mengubahnya (tanpa biaya):
+
+1. **Settings → General** → scroll paling bawah ke **Danger Zone** → **Change repository visibility** → **Change to public**.
+2. GitHub meminta konfirmasi — ketik nama repo (mis. `sirekSUPABASE`) → **I understand, change repository visibility**.
+3. Kembali ke **Settings → Pages** → pesan hilang; lanjutkan pengaturan Source/Branch di atas.
+4. Yang ikut menjadi publik: kode frontend, file SQL RPC (`supabase/`), dan dokumen. Ini **aman** — tidak ada kunci rahasia di dalamnya; kunci `anon` Supabase memang dirancang publik (RLS yang melindungi data). Data aplikasi tetap di Supabase, bukan di repo.
+
+> Repo tetap privat membutuhkan plan berbayar (tombol **Upgrade** / trial **Enterprise**), atau gunakan hosting gratis lain yang mendukung repo privat: **Netlify Drop** (drag-and-drop isi folder SIREK), **Cloudflare Pages**, atau **Vercel**.
 
 ## 3. Konfigurasi Supabase untuk Domain Pages
 
