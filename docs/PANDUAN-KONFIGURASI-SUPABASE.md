@@ -25,6 +25,10 @@ Buka **SQL Editor** → **New query**, tempel isi file, klik **Run**. **Urutan w
 | 6 | `supabase/04-storage.sql` | 3 bucket privat + kebijakan Storage |
 | 7 | `supabase/05-seed.sql` | Master formasi (19 kode profesi), settings, periode 2026, counter |
 | 8 | `supabase/06-users-awal.sql` | Akun awal staf: superadmin, operator, penguji, wawancara, kapdus (bukan pelamar) |
+| 9* | `supabase/08-sync-sequence.sql` | *Setelah migrasi data*: sinkron semua sequence ke max(id) — anti benturan PK (butir B.5) |
+| 10* | `supabase/09-verifikasi-checksum.sql` | *Setelah migrasi data*: dijalankan di Neon **dan** Supabase, hasil dibandingkan (butir B.6) |
+
+(*) Baris 9–10 hanya dijalankan setelah alat migrasi data (`tools/migrasi-neon-ke-supabase.mjs`) berjalan; urutan wajib konfigurasi tetap 1–8.
 
 Tanda keberhasilan: pesan `Success. No rows returned` pada setiap eksekusi. Untuk memeriksa cepat, jalankan di SQL Editor:
 

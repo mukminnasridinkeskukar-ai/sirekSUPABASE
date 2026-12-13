@@ -46,6 +46,8 @@ SIREK/
 │   └── 05-seed.sql         ← master formasi + settings + periode (+demo opsional)
 │   └── 06-users-awal.sql   ← akun awal staf: superadmin, operator, penguji, wawancara, kapdus (tanpa pelamar)
 │   └── 07-import-users-neon.sql ← (opsional) impor users dari CSV sistem lama Neon — auth.users + users + profiles
+│   ├── 08-sync-sequence.sql ← SETELAH migrasi: sinkron semua sequence ke max(id) (anti benturan PK)
+│   └── 09-verifikasi-checksum.sql ← jalankan di Neon & Supabase, bandingkan (baris/checksum/NULL/timestamp)
 ├── tools/
 │   ├── migrasi-neon-ke-supabase.mjs   ← migrasi data + dokumen fisik → Storage
 │   └── verifikasi-migrasi.mjs         ← cocokkan jumlah baris + uji fisik dokumen
@@ -53,7 +55,11 @@ SIREK/
 │   ├── PANDUAN-KONFIGURASI-SUPABASE.md
 │   ├── PANDUAN-DEPLOY-GITHUB-PAGES.md     (tanpa CMD — lewat antarmuka web GitHub)
 │   ├── DAFTAR-PENGUJIAN.md                (checklist per role + hasil uji)
-│   └── LAPORAN-MIGRASI.md                 (audit, pemetaan, kendala & solusi)
+│   ├── LAPORAN-MIGRASI.md                 (audit, pemetaan, kendala & solusi)
+│   ├── PANDUAN-CUTOVER.md                 (15 langkah peralihan + larangan dual-write)
+│   ├── LAPORAN-INVENTARISASI-NEON.md      (template format wajib + audit otomatis)
+│   ├── PANDUAN-PEMELIHARAAN-BACKUP.md     (jadwal backup DB & Storage + restore drill)
+│   └── MATRIKS-KEPATUHAN-BRIEF.md         (status per butir brief A–K, jujur)
 ├── manifest.webmanifest · sw.js · robots.txt · .nojekyll
 └── README.md
 ```
