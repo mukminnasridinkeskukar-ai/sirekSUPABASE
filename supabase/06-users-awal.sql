@@ -5,8 +5,9 @@
 -- Idempotent: aman dijalankan berulang (akun yang sudah ada dilewati).
 -- ------------------------------------------------------------------
 -- PELAMAR TIDAK dibuat di sini. Pelamar mendaftar sendiri lewat halaman
--- Daftar (Supabase Auth signup) → baris users + profiles dibuat otomatis
--- oleh RPC sirek_register_profile (02b-rpc-auth.sql).
+-- Daftar → akun langsung aktif (tanpa verifikasi email / persetujuan):
+-- RPC sirek_daftar_pelamar (02b-rpc-auth.sql) membuat auth.users + users +
+-- profiles dalam SATU transaksi atomik.
 --
 -- CATATAN SCHEMA (fix error 428C9): pada Supabase baru, kolom `email` di
 -- auth.identities adalah GENERATED ALWAYS AS (identity_data->>'email')

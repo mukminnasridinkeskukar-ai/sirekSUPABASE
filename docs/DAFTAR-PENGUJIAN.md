@@ -30,8 +30,9 @@ Dibagi dua bagian: **(A) sudah dijalankan** di sandbox ini dengan hasil nyata; *
 ## B. Checklist Pengujian Wajib (setelah Supabase + GitHub Pages hidup)
 
 ### B1. Pelamar
-- [ ] Registrasi akun baru (nama, email, No. WA, sandi ≥ 8) → masuk otomatis ke dashboard.
-- [ ] Registrasi email duplikat → ditolak dengan pesan "Email sudah terdaftar…".
+- [ ] Registrasi akun baru (nama, email, No. WA, sandi ≥ 8) → **akun langsung aktif & masuk dashboard pelamar** — tanpa verifikasi email dan tanpa persetujuan superadmin (ketentuan brief registrasi).
+- [ ] Registrasi email duplikat (sudah pernah daftar, maupun email legacy hasil impor) → ditolak 409 "Email sudah terdaftar…" **dan tidak meninggalkan akun yatim** (cek Authentication → Users: jumlah tidak bertambah saat registrasi gagal; cek tabel `users`/`profiles`: tidak ada baris setengah jadi).
+- [ ] Registrasi sukses → baris `users` ber-role `pelamar`, `profiles` terisi (No. WA), audit `REGISTER` tercatat; mencoba memanipulasi parameter role di klien → tetap `pelamar`.
 - [ ] Login & logout (sesi revocation: logout di perangkat A mematikan sesi di perangkat B).
 - [ ] Pengelolaan profil: ganti foto profil (tersimpan di Storage `avatar/…`, tampil di header & profil), hapus foto, ganti kata sandi (verifikasi sandi lama).
 - [ ] Biodata: simpan lengkap → toast "tersimpan di database"; validasi NIK 16 digit, IPK ≥ 3,00 per baris; autosave tampil (Menyimpan…/Tersimpan).

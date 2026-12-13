@@ -29,15 +29,15 @@ on conflict (id) do nothing;
 -- Helper: baris users milik sesi (dipakai kebijakan Storage)
 create or replace function sirek_storage_app_id() returns text as $fn$
   select sirek_app_id();
-$fn$ language sql stable security definer set search_path = public;
+$fn$ language sql stable security definer set search_path = public, extensions;
 
 create or replace function sirek_storage_is_super() returns boolean as $fn$
   select sirek_is_superadmin();
-$fn$ language sql stable security definer set search_path = public;
+$fn$ language sql stable security definer set search_path = public, extensions;
 
 create or replace function sirek_storage_is_staff() returns boolean as $fn$
   select sirek_is_staff();
-$fn$ language sql stable security definer set search_path = public;
+$fn$ language sql stable security definer set search_path = public, extensions;
 
 -- Staf ter-unit hanya berkas pelamar dalam lingkup unit
 -- (path: pelamar/<users.id>/... — unit dihitung dari lamaran → lowongan.unit)
@@ -49,7 +49,7 @@ begin
     where l.pelamar_id = p_owner
       and (lo.unit is null or lo.unit = '' or lo.unit = any(sirek_units()))
   );
-end $fn$ language plpgsql stable security definer set search_path = public;
+end $fn$ language plpgsql stable security definer set search_path = public, extensions;
 
 -- ============================================================
 -- KEBIJAKAN OBJEK — dokumen-pelamar

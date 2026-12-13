@@ -19,7 +19,7 @@ Buka **SQL Editor** → **New query**, tempel isi file, klik **Run**. **Urutan w
 |---|---|---|
 | 1 | `supabase/01-schema.sql` | 16 tabel + relasi + index + trigger periode lamaran |
 | 2 | `supabase/02-functions.sql` | Helper RBAC + seluruh trigger validasi server-side |
-| 3 | `supabase/02b-rpc-auth.sql` | RPC auth (buat akun, reset sandi, audit berantai hash) |
+| 3 | `supabase/02b-rpc-auth.sql` | RPC auth — registrasi mandiri pelamar ATOMIK (langsung aktif), buat akun staf, reset sandi, audit berantai hash |
 | 4 | `supabase/02c-rpc-cbt.sql` | RPC bank soal, CBT start/submit, 2FA TOTP, health, sidik jari sync |
 | 5 | `supabase/03-rls-policies.sql` | RLS, views per-role, keanggotaan kolom sensitif |
 | 6 | `supabase/04-storage.sql` | 3 bucket privat + kebijakan Storage |
@@ -77,7 +77,11 @@ window.SIREK_CONFIG = {
 | Pengaturan | Nilai | Alasan |
 |---|---|---|
 | **Disable sign-ups** | **OFF** (biarkan terbuka) | Registrasi mandiri pelamar adalah fitur SIREK. Pembatasan role tetap dijaga RLS + trigger (setiap pendaftar mandiri selalu ber-role `pelamar`). |
-| **Confirm email** / Enable email confirmation | **OFF** | Supaya registrasi langsung mendapat sesi (persis perilaku `/api/register` versi asli yang langsung menikahkan token). Bila diaktifkan, registrasi tetap berjalan namun pendaftar harus konfirmasi email dulu. |
+| **Confirm email** / Enable email confirmation | **OFF** (disarankan) | Registrasi pelamar kini berjalan lewat RPC `sirek_daftar_pelamar` yang **langsung menandai akun terkonfirmasi** (`email_confirmed_at = now()`) dan membuka sesi via login biasa — alur tetap berfungsi apa pun posisi saklar ini. Tetap OFF agar sesuai ketentuan (tanpa verifikasi email) dan tidak membingungkan. |
+
+**Mekanisme registrasi pelamar (pembaruan):** setelah formulir Daftar dikirim, frontend memanggil RPC `sirek_daftar_pelamar` yang dalam **satu transaksi** membuat `auth.users` (terkonfirmasi, bcrypt server-side) + `auth.identities` + `users` (role dipaksa `pelamar`) + `profiles` + audit — gagal di langkah mana pun menggugurkan semuanya, sehingga mustahil ada akun Auth aktif tanpa profil. Email divalidasi formatnya dan ditolak bila sudah dipakai (tabel `users` maupun `auth.users`). Tidak ada verifikasi email dan tidak ada persetujuan superadmin; pembuatan akun staf tetap eksklusif Superadmin (tidak berubah).
+
+> **Catatan pembaruan berkas:** versi terbaru `02b-rpc-auth.sql`, `02-functions.sql`, `02c-rpc-cbt.sql`, dan `04-storage.sql` memakai `search_path = public, extensions` pada seluruh fungsi (mencegah error 42883 `gen_random_bytes does not exist`) dan fungsi registrasi lama `sirek_register_profile` digantikan `sirek_daftar_pelamar`. **Jalankan ulang keempat file tersebut** di SQL Editor — semuanya `create or replace`, aman menimpa definisi lama; ALTER FUNCTION manual yang sempat Anda lakukan menjadi tidak diperlukan lagi (berbahaya apabila sisa, tidak mengganggu).
 | **Password min length** | 8 | Paritas kebijakan versi asli. |
 | Site URL | URL GitHub Pages Anda (mis. `https://USERNAME.github.io/sirek/`) | Dasar tautan auth. |
 | Redirect URLs | tambahkan URL GitHub Pages (dengan & tanpa trailing slash) | Anti open-redirect. |

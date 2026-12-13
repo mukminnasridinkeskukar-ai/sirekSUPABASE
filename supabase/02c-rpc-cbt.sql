@@ -21,7 +21,7 @@ begin
     'answer', q.answer, 'nonaktif', q.nonaktif, 'created_at', q.created_at)
   from questions q order by q.created_at desc;
 end
-$fn$ language plpgsql security definer stable set search_path = public;
+$fn$ language plpgsql security definer stable set search_path = public, extensions;
 
 create or replace function sirek_validate_question_row(q jsonb) returns text as $fn$
 declare opts jsonb; a int;
@@ -47,14 +47,14 @@ begin
     return 'SOAL_TINGKAT_INVALID: Tingkat kesulitan tidak valid (1=mudah, 2=sedang, 3=sulit).';
   end if;
   return null;
-end $fn$ language plpgsql stable set search_path = public;
+end $fn$ language plpgsql stable set search_path = public, extensions;
 
 create or replace function sirek_snapshot_bank(reason text) returns void as $fn$
 declare snap jsonb; n int;
 begin
   select coalesce(jsonb_agg(to_jsonb(q)), '[]'::jsonb), count(*) into snap, n from questions q;
   insert into questions_backup (reason, rows, data, by_user) values (reason, n, snap, coalesce(sirek_app_id(), 'system'));
-end $fn$ language plpgsql security definer set search_path = public;
+end $fn$ language plpgsql security definer set search_path = public, extensions;
 
 -- Upsert soal (CRUD bank soal superadmin; parity push questions via /api/sql)
 create or replace function sirek_soal_upsert(p_rows jsonb) returns jsonb as $fn$
@@ -79,7 +79,7 @@ begin
       nonaktif = excluded.nonaktif, created_at = excluded.created_at;
   end loop;
   return json_build_object('ok', true);
-end $fn$ language plpgsql security definer set search_path = public;
+end $fn$ language plpgsql security definer set search_path = public, extensions;
 
 -- Hapus soal (soft-delete tetap dimungkinkan lewat nonaktif; hard delete di sini)
 create or replace function sirek_soal_delete(p_ids text[]) returns jsonb as $fn$
@@ -90,7 +90,7 @@ begin
   perform sirek_snapshot_bank('pre-delete');
   delete from questions where id = any(p_ids);
   return json_build_object('ok', true, 'deleted', coalesce(array_length(p_ids,1),0));
-end $fn$ language plpgsql security definer set search_path = public;
+end $fn$ language plpgsql security definer set search_path = public, extensions;
 
 -- Impor CSV atomik (port soal-import: snapshot pra-impor → insert semua)
 create or replace function sirek_soal_import(p_rows jsonb) returns jsonb as $fn$
@@ -111,7 +111,7 @@ begin
   from jsonb_array_elements(p_rows) r;
   perform sirek_log_event('IMPORT_SOAL', 'bank-soal', jsonb_array_length(p_rows) || ' soal diimpor via CSV (atomik, snapshot pra-impor tersimpan)');
   return json_build_object('ok', true, 'inserted', jsonb_array_length(p_rows));
-end $fn$ language plpgsql security definer set search_path = public;
+end $fn$ language plpgsql security definer set search_path = public, extensions;
 
 -- Restore bank soal (insert-only, skip duplikat id/isi — parity _soal-ekspor-core)
 create or replace function sirek_soal_restore(p_rows jsonb) returns jsonb as $fn$
@@ -142,7 +142,7 @@ begin
     inserted := inserted + 1;
   end loop;
   return json_build_object('ok', true, 'restored', inserted, 'skipped', skipped, 'errors', errs);
-end $fn$ language plpgsql security definer set search_path = public;
+end $fn$ language plpgsql security definer set search_path = public, extensions;
 
 -- ---------- CBT (port api/cbt.js) ----------
 create or replace function sirek_cbt_cfg() returns jsonb as $fn$
@@ -157,7 +157,7 @@ begin
     'acakSoal',  coalesce((c->>'acakSoal') <> 'false', true),
     'acakOpsi',  coalesce((c->>'acakOpsi') = 'true', false)
   );
-end $fn$ language plpgsql stable security definer set search_path = public;
+end $fn$ language plpgsql stable security definer set search_path = public, extensions;
 
 -- Alokasi soal: komposisi wajib (jmlUmum umum + jmlKhusus khusus profesi/lowongan),
 -- diacak deterministik per peserta (md5 seed) dan DISIMPAN di kompetensi.qIds —
@@ -266,7 +266,7 @@ begin
     'startedAt', started, 'deadline', deadline, 'jmlUmum', j_u, 'jmlKhusus', j_k,
     'kesulitan', cfg->>'kesulitan', 'acakOpsi', (cfg->>'acakOpsi')::boolean,
     'optMap', case when (cfg->>'acakOpsi')::boolean then k->'optMap' else null end);
-end $fn$ language plpgsql security definer set search_path = public;
+end $fn$ language plpgsql security definer set search_path = public, extensions;
 
 -- Pengumpulan & penilaian server-side (kunci tidak pernah turun ke klien).
 -- Jawaban di luar daftar soal sesi diabaikan (anti manipulasi).
@@ -322,7 +322,7 @@ begin
   from users u where u.role = 'penguji' or u.roles::text like '%"penguji"%';
   perform sirek_log_event('SUBMIT_CBT', lam.id, coalesce('Auto-submit (waktu habis) — ', '') || 'Nilai ' || score || ' (' || correct || '/' || total || ' benar) — dinilai server');
   return json_build_object('ok', true, 'score', score, 'correct', correct, 'total', total, 'auto', auto_flag);
-end $fn$ language plpgsql security definer set search_path = public;
+end $fn$ language plpgsql security definer set search_path = public, extensions;
 
 -- ---------- Health & sidik jari sync ----------
 create or replace function sirek_health() returns jsonb as $fn$
@@ -341,7 +341,7 @@ begin
   return json_build_object('ok', reachable, 'service', 'sirek-api', 'time', to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
     'version', '2.0.0-supabase',
     'db', json_build_object('configured', true, 'reachable', reachable, 'users', n));
-end $fn$ language plpgsql security definer stable set search_path = public;
+end $fn$ language plpgsql security definer stable set search_path = public, extensions;
 
 
 create or replace function sirek_sync_fp(p_kind text default 'staff') returns text as $fn$
@@ -394,7 +394,7 @@ begin
     fp := fp || '|audit:' || r.c || ':' || r.t;
   end if;
   return fp;
-end $fn$ language plpgsql stable security definer set search_path = public;
+end $fn$ language plpgsql stable security definer set search_path = public, extensions;
 
 -- ---------- 2FA TOTP (port api/_2fa-core.js) ----------
 -- Secret disimpan pada users.totp_secret_enc (kolom TIDAK dapat dibaca klien —
@@ -415,7 +415,7 @@ begin
        + ( get_byte(h, off + 2)::bigint << 8 )
        +   get_byte(h, off + 3)::bigint;
   return lpad((bin % 1000000)::text, 6, '0');
-end $fn$ language plpgsql stable security definer set search_path = public;
+end $fn$ language plpgsql stable security definer set search_path = public, extensions;
 
 create or replace function sirek_b32dec(s text) returns bytea as $fn$
 declare B32 text := 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'; bits int := 0; val int := 0;
@@ -433,7 +433,7 @@ begin
     end if;
   end loop;
   return decode(out_b, 'hex');
-end $fn$ language plpgsql stable security definer set search_path = public;
+end $fn$ language plpgsql stable security definer set search_path = public, extensions;
 
 create or replace function sirek_totp_verify(secret_b32 text, p_otp text) returns bigint as $fn$
 declare t bigint; c text; w int;
@@ -445,11 +445,11 @@ begin
     if c = btrim(p_otp) then return t + w; end if;
   end loop;
   return null;
-end $fn$ language plpgsql stable security definer set search_path = public;
+end $fn$ language plpgsql stable security definer set search_path = public, extensions;
 
 create or replace function sirek_2fa_needs(r text) returns boolean as $fn$
   select r in ('superadmin','operator');
-$fn$ language sql stable security definer set search_path = public;
+$fn$ language sql stable security definer set search_path = public, extensions;
 
 create or replace function sirek_2fa_status() returns jsonb as $fn$
 declare u users; rs text[]; enforced boolean; enabled boolean; rc int := 0;
@@ -463,7 +463,7 @@ begin
     rc := jsonb_array_length(u.totp_rc_hash);
   end if;
   return json_build_object('ok', true, 'enabled', enabled, 'enforced', enforced, 'recoveryLeft', rc);
-end $fn$ language plpgsql security definer stable set search_path = public;
+end $fn$ language plpgsql security definer stable set search_path = public, extensions;
 
 create or replace function sirek_2fa_setup(p_pass text) returns jsonb as $fn$
 declare u users; rs text[]; enforced boolean; secret text; uri text;
@@ -482,7 +482,7 @@ begin
          '?secret=' || secret || '&issuer=SIREK&algorithm=SHA1&digits=6&period=30';
   perform sirek_log_event('2FA_SETUP', u.email, 'Mulai aktivasi 2FA (menunggu verifikasi OTP pertama).');
   return json_build_object('ok', true, 'secret', secret, 'uri', uri);
-end $fn$ language plpgsql security definer set search_path = public;
+end $fn$ language plpgsql security definer set search_path = public, extensions;
 
 create or replace function sirek_2fa_activate(p_pass text, p_otp text) returns jsonb as $fn$
 declare u users; rs text[]; ctr bigint; codes text[] := array[]::text[]; hashes jsonb := '[]'::jsonb; i int;
@@ -507,7 +507,7 @@ begin
   update users set totp_last = ctr::text, totp_rc_hash = hashes where id = u.id;
   perform sirek_log_event('2FA_AKTIF', u.email, '2FA diaktifkan (TOTP) — recovery codes diterbitkan.');
   return json_build_object('ok', true, 'recoveryCodes', to_jsonb(codes));
-end $fn$ language plpgsql security definer set search_path = public;
+end $fn$ language plpgsql security definer set search_path = public, extensions;
 
 create or replace function sirek_2fa_disable(p_pass text, p_otp text) returns jsonb as $fn$
 declare u users; ctr bigint; matched boolean := false; rc jsonb;
@@ -530,7 +530,7 @@ begin
   update users set totp_secret_enc = null, totp_last = null, totp_rc_hash = null where id = u.id;
   perform sirek_log_event('2FA_NONAKTIF', u.email, '2FA dinonaktifkan atas autentikasi ulang.');
   return json_build_object('ok', true);
-end $fn$ language plpgsql security definer set search_path = public;
+end $fn$ language plpgsql security definer set search_path = public, extensions;
 
 -- Verifikasi OTP saat login (dipanggil sesudah signInWithPassword pada akun ber-2FA)
 create or replace function sirek_2fa_login_verify(p_otp text) returns jsonb as $fn$
@@ -557,4 +557,4 @@ begin
   end if;
   perform sirek_log_event('LOGIN_2FA_OK', u.email, case when is_recovery then 'Login via recovery code (sekali pakai)' else 'Login dengan OTP TOTP' end);
   return json_build_object('ok', true);
-end $fn$ language plpgsql security definer set search_path = public;
+end $fn$ language plpgsql security definer set search_path = public, extensions;

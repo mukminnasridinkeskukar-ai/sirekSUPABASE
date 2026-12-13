@@ -17,20 +17,20 @@
 -- UID auth Supabase pengguna aktif (null untuk tamu/anon)
 create or replace function sirek_auth_uid() returns uuid as $fn$
   select auth.uid();
-$fn$ language sql stable security definer set search_path = public;
+$fn$ language sql stable security definer set search_path = public, extensions;
 
 -- Baris pengguna aplikasi milik sesi aktif (join via auth_uid)
 create or replace function sirek_app_user() returns users as $fn$
   select u.* from users u where u.auth_uid = sirek_auth_uid() limit 1;
-$fn$ language sql stable security definer set search_path = public;
+$fn$ language sql stable security definer set search_path = public, extensions;
 
 create or replace function sirek_app_id() returns text as $fn$
   select (sirek_app_user()).id;
-$fn$ language sql stable security definer set search_path = public;
+$fn$ language sql stable security definer set search_path = public, extensions;
 
 create or replace function sirek_role() returns text as $fn$
   select coalesce((sirek_app_user()).role, 'guest');
-$fn$ language sql stable security definer set search_path = public;
+$fn$ language sql stable security definer set search_path = public, extensions;
 
 -- Seluruh role (fallback [role] utk baris lama) — superadmin mengembalikan semua role
 create or replace function sirek_roles() returns text[] as $fn$
@@ -46,29 +46,29 @@ begin
     rs := array['pelamar','operator','penguji','wawancara','kapdus','superadmin'];
   end if;
   return rs;
-end $fn$ language plpgsql stable security definer set search_path = public;
+end $fn$ language plpgsql stable security definer set search_path = public, extensions;
 
 create or replace function sirek_is_superadmin() returns boolean as $fn$
   select coalesce('superadmin' = any(sirek_roles()), false);
-$fn$ language sql stable security definer set search_path = public;
+$fn$ language sql stable security definer set search_path = public, extensions;
 
 create or replace function sirek_is_staff() returns boolean as $fn$
   select coalesce(sirek_role() in ('operator','penguji','wawancara','kapdus') or sirek_is_superadmin(), false);
-$fn$ language sql stable security definer set search_path = public;
+$fn$ language sql stable security definer set search_path = public, extensions;
 
 create or replace function sirek_has_role(r text) returns boolean as $fn$
   select coalesce(r = any(sirek_roles()), false);
-$fn$ language sql stable security definer set search_path = public;
+$fn$ language sql stable security definer set search_path = public, extensions;
 
 -- Kewenangan unit pengguna (UBAC v1.9.0) — dibaca per permintaan
 create or replace function sirek_units() returns text[] as $fn$
   select coalesce((select array_agg(x) from jsonb_array_elements_text((sirek_app_user()).units) x), array[]::text[]);
-$fn$ language sql stable security definer set search_path = public;
+$fn$ language sql stable security definer set search_path = public, extensions;
 
 create or replace function sirek_unit_scoped() returns boolean as $fn$
   -- hanya operator/penguji/wawancara yang diikat unit; superadmin/kapdus bebas
   select coalesce(sirek_role() in ('operator','penguji','wawancara') and not sirek_is_superadmin(), false);
-$fn$ language sql stable security definer set search_path = public;
+$fn$ language sql stable security definer set search_path = public, extensions;
 
 -- Apakah PELAMAR p (users.id) berada dalam lingkup unit pengguna aktif.
 -- Lowongan tanpa unit = umum (semua staf berwenang) — parity rewriteStaffUnitPull.
@@ -80,7 +80,7 @@ begin
     where l.pelamar_id = p_uid
       and (lo.unit is null or lo.unit = '' or lo.unit = any(sirek_units()))
   );
-end $fn$ language plpgsql stable security definer set search_path = public;
+end $fn$ language plpgsql stable security definer set search_path = public, extensions;
 
 -- Apakah LAMARAN l berada dalam lingkup unit pengguna aktif.
 create or replace function sirek_lamaran_in_unit_scope(p_lamaran_id text) returns boolean as $fn$
@@ -91,7 +91,7 @@ begin
     where l.id = p_lamaran_id
       and (lo.unit is null or lo.unit = '' or lo.unit = any(sirek_units()))
   );
-end $fn$ language plpgsql stable security definer set search_path = public;
+end $fn$ language plpgsql stable security definer set search_path = public, extensions;
 
 -- ============================================================
 -- B. TRIGGER VALIDASI (port api/_lib.js — server-side, fail-closed)
@@ -104,7 +104,7 @@ begin
   values (old.user_id, old.lamaran_id, old.key, old.name, old.mime, old.size, old.storage_path, old.bucket, old.checksum, old.data, old.uploaded_at,
           coalesce(sirek_app_id(), 'system'), 'auto-recycle-before-delete');
   return old;
-end $fn$ language plpgsql security definer set search_path = public;
+end $fn$ language plpgsql security definer set search_path = public, extensions;
 do $$ begin drop trigger if exists trg_sirek_files_recycle on files;
 create trigger trg_sirek_files_recycle before delete on files for each row execute function sirek_files_recycle_row();
 exception when others then null; end $$;
@@ -179,7 +179,7 @@ begin
     end if;
   end;
   return new;
-end $fn$ language plpgsql security definer set search_path = public;
+end $fn$ language plpgsql security definer set search_path = public, extensions;
 do $$ begin drop trigger if exists trg_sirek_guard_lamaran on lamaran;
 create trigger trg_sirek_guard_lamaran before insert on lamaran for each row execute function sirek_guard_lamaran_insert();
 exception when others then null; end $$;
@@ -241,7 +241,7 @@ begin
     end if;
   end if;
   return new;
-end $fn$ language plpgsql security definer set search_path = public;
+end $fn$ language plpgsql security definer set search_path = public, extensions;
 do $$ begin drop trigger if exists trg_sirek_guard_profiles on profiles;
 create trigger trg_sirek_guard_profiles before insert or update on profiles for each row execute function sirek_guard_profiles_write();
 exception when others then null; end $$;
@@ -290,7 +290,7 @@ begin
     end if;
   end;
   return new;
-end $fn$ language plpgsql security definer set search_path = public;
+end $fn$ language plpgsql security definer set search_path = public, extensions;
 do $$ begin drop trigger if exists trg_sirek_guard_users on users;
 create trigger trg_sirek_guard_users before insert or update on users for each row execute function sirek_guard_users_write();
 exception when others then null; end $$;
@@ -327,7 +327,7 @@ begin
     end if;
   end if;
   return new;
-end $fn$ language plpgsql security definer set search_path = public;
+end $fn$ language plpgsql security definer set search_path = public, extensions;
 do $$ begin drop trigger if exists trg_sirek_guard_notifs on notifs;
 create trigger trg_sirek_guard_notifs before insert or update on notifs for each row execute function sirek_guard_notif_write();
 exception when others then null; end $$;
@@ -346,7 +346,7 @@ begin
     raise exception 'AUDIT_VALIDATION: Jejak audit harus atas nama akun Anda sendiri.';
   end if;
   return new;
-end $fn$ language plpgsql security definer set search_path = public;
+end $fn$ language plpgsql security definer set search_path = public, extensions;
 do $$ begin drop trigger if exists trg_sirek_guard_audit on audit;
 create trigger trg_sirek_guard_audit before insert or update on audit for each row execute function sirek_guard_audit_write();
 exception when others then null; end $$;
@@ -362,7 +362,7 @@ begin
     raise exception 'COUNTER_VALIDATION: Nilai counter tidak valid.';
   end if;
   return new;
-end $fn$ language plpgsql security definer set search_path = public;
+end $fn$ language plpgsql security definer set search_path = public, extensions;
 do $$ begin drop trigger if exists trg_sirek_guard_counters on counters;
 create trigger trg_sirek_guard_counters before insert or update on counters for each row execute function sirek_guard_counter_write();
 exception when others then null; end $$;
@@ -384,7 +384,7 @@ begin
     end if;
   end if;
   return new;
-end $fn$ language plpgsql security definer set search_path = public;
+end $fn$ language plpgsql security definer set search_path = public, extensions;
 do $$ begin drop trigger if exists trg_sirek_guard_lowongan on lowongan;
 create trigger trg_sirek_guard_lowongan before insert or update on lowongan for each row execute function sirek_guard_lowongan_write();
 exception when others then null; end $$;
@@ -412,7 +412,7 @@ begin
     new.nama := btrim(new.nama);
   end if;
   return new;
-end $fn$ language plpgsql security definer set search_path = public;
+end $fn$ language plpgsql security definer set search_path = public, extensions;
 do $$ begin drop trigger if exists trg_sirek_guard_formasi on formasi_master;
 create trigger trg_sirek_guard_formasi before insert or update on formasi_master for each row execute function sirek_guard_formasi_write();
 exception when others then null; end $$;

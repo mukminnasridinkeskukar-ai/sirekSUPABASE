@@ -4,9 +4,14 @@
 -- ------------------------------------------------------------------
 -- Auth kata sandi penuh milik Supabase Auth (auth.users, bcrypt via pgcrypto
 -- crypt/gen_salt). Fungsi SECURITY DEFINER di sini hanya menjembatani:
+--   - registrasi mandiri pelamar — ATOMIK, langsung aktif tanpa verifikasi
+--     email dan tanpa persetujuan superadmin (sirek_daftar_pelamar)
 --   - pembuatan akun staf oleh Superadmin (tanpa service key di frontend)
 --   - reset/verifikasi kata sandi (parity /api/pass, /api/reset, forgot)
 --   - pencabutan sesi (auth.refresh_tokens) — parity bumpSessionVer
+-- Catatan: seluruh fungsi memakai search_path = public, extensions agar
+-- pgcrypto (crypt, gen_salt, gen_random_bytes, digest) selalu terlihat
+-- — mencegah error 42883 "function gen_random_bytes does not exist".
 -- ============================================================
 
 -- Audit berantai hash (parity auditSrv — src='server')
@@ -23,7 +28,7 @@ begin
   row_hash := encode(digest(coalesce(prev_hash, '') || '|' || payload, 'sha256'), 'hex');
   insert into audit (id, ts, user_id, user_name, role, action, target, detail, src, prev_hash, row_hash)
   values (row_id, now(), uid, uname, urole, p_action, p_target, p_detail, 'server', prev_hash, row_hash);
-end $fn$ language plpgsql security definer set search_path = public;
+end $fn$ language plpgsql security definer set search_path = public, extensions;
 
 -- Pasca-login sukses: catat waktu & jejak LOGIN_OK (parity /api/login)
 create or replace function sirek_after_login() returns void as $fn$
@@ -33,31 +38,88 @@ begin
   if au.id is null then return; end if;
   update users set last_login_at = now() where id = au.id;
   perform sirek_log_event('LOGIN_OK', au.email, 'Login berhasil (Supabase Auth)');
-end $fn$ language plpgsql security definer set search_path = public;
+end $fn$ language plpgsql security definer set search_path = public, extensions;
 
--- Registrasi mandiri pelamar: baris users + profiles + audit REGISTER
-create or replace function sirek_register_profile(p_name text, p_phone text default '') returns jsonb as $fn$
-declare au uuid := sirek_auth_uid(); umail text; uname text; new_id text; u users;
+-- Registrasi mandiri pelamar — ATOMIK & LANGSUNG AKTIF
+-- (tanpa verifikasi email, tanpa persetujuan superadmin):
+--   SATU transaksi membuat auth.users (email_confirmed_at langsung terisi —
+--   status terkonfirmasi apa pun setelan "Confirm email" di dashboard) +
+--   auth.identities + users (role DIPAKSA 'pelamar' — tidak ada parameter
+--   role dari pemanggil) + profiles. Kegagalan langkah mana pun menggugurkan
+--   SEMUanya, sehingga mustahil terjadi akun Auth aktif tanpa profil.
+--   Anti duplikasi: email ditolak bila sudah ada di users maupun auth.users
+--   (termasuk baris legacy belum ber-auth_uid — registrasi tidak mengambil
+--   alih akun lama karena tanpa verifikasi email).
+create or replace function sirek_daftar_pelamar(p_name text, p_email text, p_pass text, p_phone text default '') returns jsonb as $fn$
+declare au uuid; new_id text; u users;
+        v_ins_provider boolean; v_ins_email boolean;
 begin
-  if au is null then raise exception 'REGISTER: Sesi tidak ditemukan.'; end if;
-  select email, coalesce(raw_user_meta_data->>'name', '') into umail, uname from auth.users where id = au;
-  p_name := coalesce(nullif(btrim(p_name), ''), nullif(btrim(uname), ''), umail);
-  if length(coalesce(p_name,'')) < 3 then
-    raise exception 'REGISTER: Nama minimal 3 karakter.';
+  p_name  := btrim(coalesce(p_name, ''));
+  p_email := lower(btrim(coalesce(p_email, '')));
+  p_phone := btrim(coalesce(p_phone, ''));
+  -- Validasi server-side (parity form registrasi)
+  if length(p_name) < 3 or length(p_name) > 120 then
+    raise exception 'VALIDASI: Nama minimal 3 karakter (maksimal 120).';
   end if;
-  if exists (select 1 from users where auth_uid = au) then
-    raise exception 'REGISTER: Akun aplikasi sudah terdaftar.';
+  if p_email !~ '^[^@\s]+@[^@\s]+\.[^@\s]+$' or length(p_email) > 160 then
+    raise exception 'VALIDASI: Format email tidak valid.';
   end if;
+  if length(coalesce(p_pass, '')) < 8 or length(p_pass) > 128 then
+    raise exception 'VALIDASI: Kata sandi minimal 8 karakter (maksimal 128).';
+  end if;
+  if p_phone <> '' and length(regexp_replace(p_phone, '\D', '', 'g')) < 9 then
+    raise exception 'VALIDASI: Nomor WhatsApp tidak valid.';
+  end if;
+  if exists (select 1 from users where lower(email) = p_email) then
+    raise exception '409: Email sudah terdaftar — silakan masuk dengan akun tersebut.';
+  end if;
+  if exists (select 1 from auth.users where lower(email) = p_email) then
+    raise exception '409: Email sudah terdaftar — silakan masuk dengan akun tersebut.';
+  end if;
+  -- Supabase Auth: akun baru LANGSUNG terkonfirmasi + bcrypt server-side
+  au := gen_random_uuid();
+  insert into auth.users (instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
+                          raw_app_meta_data, raw_user_meta_data, created_at, updated_at, confirmation_token, recovery_token,
+                          email_change, email_change_token_new)
+  values ('00000000-0000-0000-0000-000000000000', au, 'authenticated', 'authenticated', p_email,
+          crypt(p_pass, gen_salt('bf', 10)), now(),
+          '{"provider":"email","providers":["email"]}'::jsonb,
+          json_build_object('name', p_name, 'phone', p_phone)::jsonb,
+          now(), now(), '', '', '', '');
+  -- auth.identities adaptif (kolom generated tidak di-INSERT — fix 428C9)
+  select exists (select 1 from information_schema.columns
+                 where table_schema = 'auth' and table_name = 'identities'
+                   and column_name = 'provider' and is_generated <> 'ALWAYS') into v_ins_provider;
+  select exists (select 1 from information_schema.columns
+                 where table_schema = 'auth' and table_name = 'identities'
+                   and column_name = 'email' and is_generated <> 'ALWAYS') into v_ins_email;
+  if v_ins_provider and v_ins_email then
+    insert into auth.identities (id, user_id, provider_id, identity_data, last_sign_in_at, created_at, updated_at, provider, email)
+    values (au, au, au::text, json_build_object('sub', au::text, 'email', p_email, 'email_verified', true), now(), now(), now(), 'email', p_email);
+  elsif v_ins_provider then
+    insert into auth.identities (id, user_id, provider_id, identity_data, last_sign_in_at, created_at, updated_at, provider)
+    values (au, au, au::text, json_build_object('sub', au::text, 'email', p_email, 'email_verified', true), now(), now(), now(), 'email');
+  elsif v_ins_email then
+    insert into auth.identities (id, user_id, provider_id, identity_data, last_sign_in_at, created_at, updated_at, email)
+    values (au, au, au::text, json_build_object('sub', au::text, 'email', p_email, 'email_verified', true), now(), now(), now(), p_email);
+  else
+    insert into auth.identities (id, user_id, provider_id, identity_data, last_sign_in_at, created_at, updated_at)
+    values (au, au, au::text, json_build_object('sub', au::text, 'email', p_email, 'email_verified', true), now(), now(), now());
+  end if;
+  -- Akun aplikasi + profil pelamar kosong siap diisi
   new_id := 'u-' || substr(replace(encode(gen_random_bytes(6), 'base64'), '+', ''), 1, 10);
   insert into users (id, auth_uid, name, email, role, active, foto, created_at, roles)
-  values (new_id, au, p_name, umail, 'pelamar', true, null, now(), '["pelamar"]'::jsonb)
+  values (new_id, au, p_name, p_email, 'pelamar', true, null, now(), '["pelamar"]'::jsonb)
   returning * into u;
   insert into profiles (user_id, phone, pendidikan, pengalaman, org)
-  values (new_id, nullif(btrim(p_phone), ''), '[]'::jsonb, '[]'::jsonb, '[]'::jsonb);
-  perform sirek_log_event('REGISTER', umail, 'Registrasi akun pelamar baru');
+  values (new_id, nullif(p_phone, ''), '[]'::jsonb, '[]'::jsonb, '[]'::jsonb);
+  perform sirek_log_event('REGISTER', p_email, 'Registrasi mandiri pelamar — akun langsung aktif (tanpa verifikasi email / persetujuan)');
   return json_build_object('id', u.id, 'name', u.name, 'email', u.email, 'role', u.role,
-    'roles', to_jsonb(array['pelamar']::text[]), 'active', u.active, 'createdAt', extract(epoch from u.created_at) * 1000);
-end $fn$ language plpgsql security definer set search_path = public;
+    'roles', to_jsonb(array['pelamar']::text[]), 'active', u.active,
+    'createdAt', extract(epoch from u.created_at) * 1000);
+end $fn$ language plpgsql security definer set search_path = public, extensions;
+
+drop function if exists sirek_register_profile(text, text);
 
 -- Verifikasi kata sandi lama (parity /api/pass sebelum updateUser)
 create or replace function sirek_verify_pass(p_pass text) returns boolean as $fn$
@@ -66,18 +128,19 @@ begin
   if au is null then return false; end if;
   select encrypted_password into stored from auth.users where id = au;
   return stored is not null and crypt(p_pass, stored) = stored;
-end $fn$ language plpgsql security definer set search_path = public;
+end $fn$ language plpgsql security definer set search_path = public, extensions;
 
 -- Cabut seluruh refresh token pengguna (parity bumpSessionVer)
 create or replace function sirek_revoke_sessions(p_auth_uid uuid) returns void as $fn$
 begin
   if p_auth_uid is null then return; end if;
   delete from auth.refresh_tokens where user_id = p_auth_uid;
-end $fn$ language plpgsql security definer set search_path = public;
+end $fn$ language plpgsql security definer set search_path = public, extensions;
 
 -- Pembuatan akun oleh Superadmin (parity /api/user — hash di server)
 create or replace function sirek_admin_create_user(p_id text, p_name text, p_email text, p_pass text, p_active boolean default true, p_roles jsonb default '["pelamar"]'::jsonb, p_phone text default '') returns jsonb as $fn$
 declare rs text[]; au uuid; u users; primary_role text;
+        v_ins_provider boolean; v_ins_email boolean;
 begin
   if not sirek_is_superadmin() then
     raise exception 'FORBIDDEN: Pembuatan akun hanya dapat dilakukan oleh Superadmin.';
@@ -109,8 +172,26 @@ begin
           json_build_object('name', p_name, 'phone', p_phone)::jsonb,
           now(), now(), '', '', '', '')
   returning id into au;
-  insert into auth.identities (id, user_id, provider_id, identity_data, last_sign_in_at, created_at, updated_at, provider, email)
-  values (au, au, lower(p_email), json_build_object('sub', au::text, 'email', lower(p_email), 'email_verified', true), now(), now(), now(), 'email', lower(p_email));
+  -- auth.identities adaptif (kolom generated tidak di-INSERT — fix 428C9)
+  select exists (select 1 from information_schema.columns
+                 where table_schema = 'auth' and table_name = 'identities'
+                   and column_name = 'provider' and is_generated <> 'ALWAYS') into v_ins_provider;
+  select exists (select 1 from information_schema.columns
+                 where table_schema = 'auth' and table_name = 'identities'
+                   and column_name = 'email' and is_generated <> 'ALWAYS') into v_ins_email;
+  if v_ins_provider and v_ins_email then
+    insert into auth.identities (id, user_id, provider_id, identity_data, last_sign_in_at, created_at, updated_at, provider, email)
+    values (au, au, au::text, json_build_object('sub', au::text, 'email', lower(p_email), 'email_verified', true), now(), now(), now(), 'email', lower(p_email));
+  elsif v_ins_provider then
+    insert into auth.identities (id, user_id, provider_id, identity_data, last_sign_in_at, created_at, updated_at, provider)
+    values (au, au, au::text, json_build_object('sub', au::text, 'email', lower(p_email), 'email_verified', true), now(), now(), now(), 'email');
+  elsif v_ins_email then
+    insert into auth.identities (id, user_id, provider_id, identity_data, last_sign_in_at, created_at, updated_at, email)
+    values (au, au, au::text, json_build_object('sub', au::text, 'email', lower(p_email), 'email_verified', true), now(), now(), now(), lower(p_email));
+  else
+    insert into auth.identities (id, user_id, provider_id, identity_data, last_sign_in_at, created_at, updated_at)
+    values (au, au, au::text, json_build_object('sub', au::text, 'email', lower(p_email), 'email_verified', true), now(), now(), now());
+  end if;
   insert into users (id, auth_uid, name, email, role, active, foto, created_at, roles)
   values (p_id, au, p_name, lower(p_email), primary_role, p_active, null, now(), p_roles)
   returning * into u;
@@ -122,7 +203,7 @@ begin
   perform sirek_log_event('AKUN_BARU_ADMIN', lower(p_email), 'Akun dibuat oleh Superadmin — role: ' || array_to_string(rs, ', ') || ' (bcrypt server-side)');
   return json_build_object('ok', true, 'id', u.id, 'name', u.name, 'email', u.email, 'role', u.role,
     'roles', u.roles, 'active', u.active, 'created_at', u.created_at);
-end $fn$ language plpgsql security definer set search_path = public;
+end $fn$ language plpgsql security definer set search_path = public, extensions;
 
 -- Reset sandi oleh Superadmin (parity /api/pass target uid) — sesi lama dicabut
 create or replace function sirek_admin_reset_pass(p_uid text, p_pass text) returns jsonb as $fn$
@@ -139,7 +220,7 @@ begin
   update users set reset_token = null, reset_expires = null where id = p_uid;
   perform sirek_log_event('RESET_SANDI_ADMIN', p_uid, 'Kata sandi direset oleh Superadmin — seluruh sesi lama pengguna ditutup');
   return json_build_object('ok', true, 'revoked', true);
-end $fn$ language plpgsql security definer set search_path = public;
+end $fn$ language plpgsql security definer set search_path = public, extensions;
 
 -- Pembaruan akun oleh Superadmin via kelola pengguna (nama/role/units/aktif/foto)
 create or replace function sirek_user_admin_upsert(p_row jsonb) returns jsonb as $fn$
@@ -170,7 +251,7 @@ begin
   if not found then raise exception 'NO_USER: Pengguna tidak ditemukan.'; end if;
   perform sirek_log_event('UPDATE_USER', u.email, 'Akun diperbarui Superadmin — role: ' || array_to_string(rs, ', ') || ' · ' || case when u.active then 'aktif' else 'nonaktif' end);
   return json_build_object('ok', true);
-end $fn$ language plpgsql security definer set search_path = public;
+end $fn$ language plpgsql security definer set search_path = public, extensions;
 
 -- Penerbitan token pemulihan sandi (parity /api/forgot-request — Superadmin)
 create or replace function sirek_admin_issue_reset(p_email text) returns jsonb as $fn$
@@ -186,7 +267,7 @@ begin
   update users set reset_token = encode(digest(raw_token, 'sha256'), 'hex'), reset_expires = now() + interval '15 minutes' where id = u.id;
   perform sirek_log_event('RESET_TOKEN_ISSUED', u.email, 'Token pemulihan sandi diterbitkan (hash tersimpan, TTL 15 menit, sekali pakai)');
   return json_build_object('ok', true, 'email', u.email, 'ttlMinutes', 15, 'token', raw_token);
-end $fn$ language plpgsql security definer set search_path = public;
+end $fn$ language plpgsql security definer set search_path = public, extensions;
 
 -- Pemakaian token pemulihan di halaman publik #/reset (parity /api/reset)
 create or replace function sirek_reset_pass(p_token text, p_pass text) returns jsonb as $fn$
@@ -208,4 +289,4 @@ begin
   update users set reset_token = null, reset_expires = null, sess_ver = sess_ver + 1 where id = u.id;
   perform sirek_log_event('RESET_OK', u.email, 'Kata sandi diatur ulang via token sekali pakai — seluruh sesi lama dicabut');
   return json_build_object('ok', true, 'message', 'Kata sandi berhasil diatur ulang. Silakan masuk dengan kata sandi baru Anda.');
-end $fn$ language plpgsql security definer set search_path = public;
+end $fn$ language plpgsql security definer set search_path = public, extensions;

@@ -1398,30 +1398,33 @@ function serverRegister(payload){
   var pass = String(payload.pass || '');
   var name = String(payload.name || '').trim();
   var phone = String(payload.phone || '').trim();
-  return sb.auth.signUp({
-    email: email, password: pass,
-    options: { data: { name: name, phone: phone } }
-  }).then(function (res) {
-    if (res.error) {
-      var m = errMsg(res.error).toLowerCase();
-      if (m.indexOf('already registered') >= 0 || m.indexOf('already been registered') >= 0 || res.error.status === 422 && m.indexOf('taken') >= 0)
+  /* v2 REGISTRASI ATOMIK — ketentuan brief registrasi pelamar:
+     SATU RPC (sirek_daftar_pelamar) membuat auth.users (LANGSUNG
+     terkonfirmasi — tanpa verifikasi email) + auth.identities + users
+     (role dipaksa 'pelamar' di server) + profiles dalam SATU transaksi.
+     Gagal di langkah mana pun = rollback utuh → tidak ada akun Auth aktif
+     tanpa profil. Tidak bergantung persetujuan superadmin.
+     Setelah sukses: langsung login (signInWithPassword) → dashboard. */
+  return sb.rpc('sirek_daftar_pelamar', { p_name: name, p_email: email, p_pass: pass, p_phone: phone }).then(function (r) {
+    if (r.error) {
+      var m = errMsg(r.error);
+      var ml = m.toLowerCase();
+      if (m.indexOf('409:') === 0 || ml.indexOf('sudah terdaftar') >= 0 || ml.indexOf('already registered') >= 0 || ml.indexOf('already been registered') >= 0)
         return { ok: false, status: 409, err: 'Email sudah terdaftar — silakan masuk dengan akun tersebut.' };
-      if (m.indexOf('at least 8') >= 0) return { ok: false, status: 400, err: 'Kata sandi minimal 8 karakter.' };
-      return { ok: false, status: res.error.status || 400, err: errMsg(res.error) };
+      if (ml.indexOf('minimal 8') >= 0) return { ok: false, status: 400, err: 'Kata sandi minimal 8 karakter.' };
+      if (m.indexOf('VALIDASI:') === 0) return { ok: false, status: 400, err: m.replace(/^VALIDASI:\s*/, '') };
+      return { ok: false, status: 400, err: m };
     }
-    var sess = res.data && res.data.session;
-    if (!sess) {
-      return { ok: false, status: 403, err: 'Registrasi dibuat. Karena konfirmasi email aktif, konfirmasi email Anda terlebih dahulu atau hubungi panitia.' };
-    }
-    AUTH.session = sess; AUTH.authUid = sess.user.id;
-    AUTH.exp = (sess.expires_at ? sess.expires_at * 1000 : Date.now() + 3600e3);
-    return sb.rpc('sirek_register_profile', { p_name: name, p_phone: phone }).then(function (r) {
-      if (r.error) {
-        var cls = codeOf(r.error);
-        return sb.auth.signOut().then(function () {
-          return { ok: false, status: 400, err: cls.message || errMsg(r.error) };
-        });
+    /* Akun langsung aktif → langsung buka sesi (tanpa menunggu apa pun) */
+    return sb.auth.signInWithPassword({ email: email, password: pass }).then(function (res) {
+      if (res.error || !(res.data && res.data.session)) {
+        /* Praktis tidak terjadi (akun terkonfirmasi); akun tetap ada & profil utuh —
+           pengguna cukup login manual. BUKAN akun yatim. */
+        return { ok: false, status: 401, err: 'Akun berhasil dibuat. Sesi gagal dibuka otomatis (' + errMsg(res.error || {}) + ') — silakan masuk dengan email & sandi Anda.' };
       }
+      var sess = res.data.session;
+      AUTH.session = sess; AUTH.authUid = sess.user.id;
+      AUTH.exp = (sess.expires_at ? sess.expires_at * 1000 : Date.now() + 3600e3);
       return fetchAppUser().then(function () {
         return { ok: true, token: 'supabase-session', role: 'pelamar', roles: ['pelamar'], user: userFullOf(AUTH.appUser || { id: myAppId(), name: name, email: email, role: 'pelamar', roles: ['pelamar'], active: true, createdAt: Date.now() }) };
       });
