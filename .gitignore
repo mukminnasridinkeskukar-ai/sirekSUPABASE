@@ -1,7 +1,0 @@
-node_modules/
-tests/pg/node_modules/
-tests/worker/node_modules/
-*.dump
-backup/
-.wrangler/
-core

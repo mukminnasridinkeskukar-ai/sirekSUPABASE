@@ -1,0 +1,113 @@
+/* SIREK Service Worker — app shell cache + offline fallback.
+   Catatan: aktif saat aplikasi di-hosting via HTTPS (mis. GitHub Pages / Vercel static)
+   atau localhost. Pada file:// pendaftaran SW dilewati otomatis oleh index.html. */
+'use strict';
+/* v1.7.4: cache dinaikkan (v30 → v31). Instalasi SHELL tidak lagi memakai
+   cache.addAll(): addAll mengambil aset dengan mode HTTP-cache default, sehingga
+   saat /js/* dilayani dengan "max-age=86400, immutable" (header lama), SW BARU
+   bisa berisi JS LAMA yang masih segar di HTTP cache peramban — pelamar tetap
+   melihat form lama walau SW-nya sudah ter-update. Sekarang setiap aset SHELL
+   diambil dengan query ?v=<CACHE> (URL itu tidak pernah ada di HTTP cache) lalu
+   disimpan di bawah URL bersih agar cocok dengan request runtime. Fallback
+   jaringan pada cache-miss juga memakai query-bust yang sama. */
+/* v1.7.6: cache dinaikkan (v31 → v32) — pratinjau dokumen besar + tombol
+   "Buka di Tab Baru" (08-boot/03-views-pelamar/01-app-core/styles.css baru). */
+/* v1.7.7: cache dinaikkan (v32 → v33) — bank soal pilihan ganda sampai huruf E
+   (05-views-penguji form bank + 03-views-pelamar render exam). */
+/* v1.7.8: cache dinaikkan (v33 → v34) — Upload CSV massal di Bank Soal
+   (05-views-penguji tombol+modal, 08-boot dispatcher). */
+var CACHE = 'sirek-v60-supabase';
+var SHELL = [
+  './',
+  './index.html',
+  './manifest.webmanifest',
+  './css/style.css',
+  './css/dashboard.css',
+  './css/responsive.css',
+  './js/supabase.js',
+  './js/app.js',
+  './js/views-public.js',
+  './js/views-pelamar.js',
+  './js/views-operator.js',
+  './js/views-penguji.js',
+  './js/views-wawancara-kapdus.js',
+  './js/views-superadmin.js',
+  './js/sync.js',
+  './js/utils.js',
+  './js/boot.js',
+  './assets/icons/icon-192.png',
+  './assets/icons/icon-512.png',
+  './assets/icons/icon-maskable-512.png',
+  './assets/icons/apple-touch-icon.png',
+  './assets/icons/favicon.svg'
+];
+
+function shellURL(u) { return new URL(u, self.registration.scope).href; }
+
+self.addEventListener('install', function (e) {
+  e.waitUntil(
+    caches.open(CACHE).then(function (c) {
+      return Promise.all(SHELL.map(function (u) {
+        return fetch(shellURL(u) + '?v=' + CACHE).then(function (res) {
+          if (!res.ok) throw new Error('SHELL ' + u + ' → HTTP ' + res.status);
+          return c.put(shellURL(u), res);
+        });
+      }));
+    }).then(function () { return self.skipWaiting(); })
+  );
+});
+
+self.addEventListener('activate', function (e) {
+  e.waitUntil(
+    caches.keys().then(function (keys) {
+      return Promise.all(keys.filter(function (k) { return k !== CACHE; }).map(function (k) { return caches.delete(k); }));
+    }).then(function () { return self.clients.claim(); })
+  );
+});
+
+/* Strategi: navigation → network-first dengan fallback cache & halaman utama offline;
+   aset lain → cache-first lalu network. */
+self.addEventListener('fetch', function (e) {
+  var req = e.request;
+  if (req.method !== 'GET') return;
+  /* v1.3.17: GET /api/* (mis. /api/health) SELALU jaringan — tidak pernah
+     disajikan dari cache. Data/status dari database pusat harus selalu
+     terbaru agar semua perangkat melihat kondisi yang sama. */
+  if (new URL(req.url).pathname.indexOf('/api/') === 0) return;
+  if (req.mode === 'navigate') {
+    e.respondWith(
+      fetch(req)
+        .then(function (res) {
+          /* Hanya cache respons 200 — halaman error/502 dari jaringan tidak
+             boleh menimpa shell offline di cache. */
+          if (res.ok) {
+            var copy = res.clone();
+            caches.open(CACHE).then(function (c) { c.put('./index.html', copy); });
+          }
+          return res;
+        })
+        .catch(function () {
+          return caches.match('./index.html').then(function (r) {
+            return r || new Response('<h1 style="font-family:sans-serif;padding:2rem">SIREK — Anda sedang offline. Buka kembali saat terhubung internet.</h1>', { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+          });
+        })
+    );
+    return;
+  }
+  e.respondWith(
+    caches.match(req).then(function (hit) {
+      if (hit) return hit;
+      /* v1.7.4: cache-miss → ambil dengan query-bust agar salinan lama di HTTP
+         cache peramban tidak masuk ke cache SW; disimpan di bawah URL asli
+         (tanpa query) supaya request berikutnya cocok. */
+      var fresh = req.url + (req.url.indexOf('?') < 0 ? '?v=' + CACHE : '');
+      return fetch(fresh).then(function (res) {
+        if (res.ok && new URL(req.url).origin === self.location.origin) {
+          var copy = res.clone();
+          caches.open(CACHE).then(function (c) { c.put(req, copy); });
+        }
+        return res;
+      }).catch(function () { return hit; });
+    })
+  );
+});

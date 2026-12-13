@@ -2,57 +2,63 @@
 <html lang="id">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SIREK — Sistem Rekrutmen Tenaga Medis dan Tenaga Kesehatan | Dinas Kesehatan Kab. Kutai Kartanegara</title>
-<meta name="description" content="SIREK — platform resmi rekrutmen tenaga medis dan tenaga kesehatan Kabupaten Kutai Kartanegara. https://sirek.sdmkdinkeskukar.org">
-<link rel="icon" href="assets/images/logo.svg" type="image/svg+xml">
-<link rel="stylesheet" href="assets/css/style.css?v=2.0.1">
-<link rel="stylesheet" href="assets/css/components.css?v=2.0.1">
-<link rel="stylesheet" href="assets/css/responsive.css?v=2.0.1">
-<script src="assets/js/config.js?v=2.0.1"></script>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>SIREK — Dinas Kesehatan Kabupaten Kutai Kartanegara</title>
+<meta name="description" content="SIREK (Sistem Rekrutmen Kesehatan) Dinas Kesehatan Kabupaten Kutai Kartanegara — platform rekrutmen pegawai: seleksi berkas, CBT kompetensi, wawancara, test kesehatan, hingga hasil akhir.">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#0F766E">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0C1514">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="SIREK">
+<meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2064%2064%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20rx%3D%2214%22%20fill%3D%22%230F766E%22%2F%3E%3Crect%20x%3D%2226%22%20y%3D%2213%22%20width%3D%2212%22%20height%3D%2238%22%20rx%3D%224%22%20fill%3D%22%23fff%22%2F%3E%3Crect%20x%3D%2213%22%20y%3D%2226%22%20width%3D%2238%22%20height%3D%2212%22%20rx%3D%224%22%20fill%3D%22%23fff%22%2F%3E%3C%2Fsvg%3E">
+<link rel="apple-touch-icon" href="assets/icons/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/dashboard.css">
+<link rel="stylesheet" href="css/responsive.css">
 </head>
 <body>
-<div id="app" class="app-root">
-  <div id="boot" class="boot-screen">
-    <div class="boot-logo">SIREK</div>
-    <div class="boot-sub">Sistem Rekrutmen Tenaga Medis dan Tenaga Kesehatan<br>Dinas Kesehatan Kabupaten Kutai Kartanegara</div>
-    <div class="boot-loading"><div class="spinner"></div></div>
-  </div>
-</div>
-<div id="toast-root" class="toast-root" aria-live="polite"></div>
+<div id="root"></div>
+<div class="toasts" id="toasts"></div>
 <div id="modal-root"></div>
 
-<!-- Supabase JS v2 (CDN UMD). Kegagalan CDN → layar penyiapan menampilkan panduan. -->
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"
-        onerror="window.__SUPABASE_LOAD_FAILED = true"></script>
-
-<!-- Harness pengujian E2E — INERT di produksi (aktif hanya dengan ?e2e=1; lihat docs/AUDIT_REPORT.md). -->
-<script src="assets/js/e2e-mock.js?v=2.0.1"></script>
-
-<!-- Modul aplikasi (urutan dependensi; tanpa bundler — lihat README §Arsitektur). -->
-<script src="assets/js/utils.js?v=2.0.1"></script>
-<script src="assets/js/ui.js?v=2.0.1"></script>
-<script src="assets/js/supabase.js?v=2.0.1"></script>
-<script src="assets/js/auth.js?v=2.0.1"></script>
-<script src="assets/js/app.js?v=2.0.1"></script>
-<script src="assets/js/public.js?v=2.0.1"></script>
-<script src="assets/js/dashboard.js?v=2.0.1"></script>
-<script src="assets/js/applicant.js?v=2.0.1"></script>
-<script src="assets/js/documents.js?v=2.0.1"></script>
-<script src="assets/js/verification.js?v=2.0.1"></script>
-<script src="assets/js/cbt.js?v=2.0.1"></script>
-<script src="assets/js/skill-test.js?v=2.0.1"></script>
-<script src="assets/js/interview.js?v=2.0.1"></script>
-<script src="assets/js/medical.js?v=2.0.1"></script>
-<script src="assets/js/results.js?v=2.0.1"></script>
-<script src="assets/js/reports.js?v=2.0.1"></script>
-<script src="assets/js/recruitment.js?v=2.0.1"></script>
-<script src="assets/js/notifications.js?v=2.0.1"></script>
+<!-- ==================================================================
+     KONFIGURASI SIREK (Satu-satunya tempat yang perlu diedit sebelum deploy)
+     ------------------------------------------------------------------
+     Isi SIREK_CONFIG dengan Project URL & Publishable/Anon Key dari
+     Supabase (Dashboard → Project Settings → API). Kunci anon/AMAN untuk
+     browser: seluruh keamanan ditegakkan oleh RLS di server Supabase.
+     Service Role Key TIDAK PERNAH ditempatkan di frontend.
+     Bila file ini dibuka tanpa konfigurasi, aplikasi menampilkan kartu
+     konfigurasi yang jelas di halaman publik (tidak crash).
+     ================================================================== -->
 <script>
-  // Bootstrap tunggal — satu-satunya script inline pada aplikasi.
-  document.addEventListener('DOMContentLoaded', function () {
-    if (window.App && typeof window.App.boot === 'function') window.App.boot();
-  });
+window.SIREK_CONFIG = {
+  supabaseUrl:  '',   // contoh: 'https://xxxxxxxxxxxxxxxx.supabase.co'
+  supabaseAnonKey: '' // Publishable/Anon Key (bukan Service Role!)
+};
+/* Opsional: paksa off canvas offline — biarkan default. */
+window.SIREK_VERSION = '2.0.0-supabase';
 </script>
+
+<!-- Supabase JavaScript Client v2 (CDN, tanpa build step) -->
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+
+<!-- SIREK aplikasi — urutan load WAJIB mengikuti nomor/urutan di bawah -->
+<script src="js/supabase.js"></script>
+<script src="js/app.js"></script>
+<script src="js/views-public.js"></script>
+<script src="js/views-pelamar.js"></script>
+<script src="js/views-operator.js"></script>
+<script src="js/views-penguji.js"></script>
+<script src="js/views-wawancara-kapdus.js"></script>
+<script src="js/views-superadmin.js"></script>
+<script src="js/sync.js"></script>
+<script src="js/utils.js"></script>
+<script src="js/boot.js"></script>
 </body>
 </html>

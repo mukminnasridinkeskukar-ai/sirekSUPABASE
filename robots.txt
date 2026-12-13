@@ -1,0 +1,9 @@
+# SIREK — Sistem Rekrutmen Kesehatan
+# v1.6.0 (keamanan): endpoint API & data aplikasi tidak untuk diindeks mesin
+# pencari. Halaman publik (landing lowongan) tetap dapat diindeks.
+User-agent: *
+Allow: /
+Disallow: /api/
+
+# Data pelamar hanya tampil di balik autentikasi (hash routing #/app dst.)
+# dan tidak pernah dirender server — tidak ada biodata pada HTML statis.

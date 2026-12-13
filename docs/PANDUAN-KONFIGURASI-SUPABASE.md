@@ -1,0 +1,97 @@
+# Panduan Konfigurasi Supabase — SIREK v2
+
+Panduan langkah-demi-langkah menyiapkan backend Supabase untuk SIREK. Seluruh langkah dilakukan di **antarmuka web Supabase** (tanpa CMD).
+
+---
+
+## 1. Buat Project
+
+1. Masuk ke [supabase.com](https://supabase.com) → **New project**.
+2. Nama: `sirek-kukar` (bebas). Region yang disarankan: **Singapore (ap-southeast-1)** — latensi terendah dari Indonesia.
+3. Simpan **Database Password** dengan aman (untuk koneksi tool migrasi, bukan frontend).
+4. Tunggu project terprovisi (± 2 menit).
+
+## 2. Jalankan Skema (SQL Editor)
+
+Buka **SQL Editor** → **New query**, tempel isi file, klik **Run**. **Urutan wajib** (setiap file idempotent — aman dijalankan ulang):
+
+| Urutan | File | Isi |
+|---|---|---|
+| 1 | `supabase/01-schema.sql` | 16 tabel + relasi + index + trigger periode lamaran |
+| 2 | `supabase/02-functions.sql` | Helper RBAC + seluruh trigger validasi server-side |
+| 3 | `supabase/02b-rpc-auth.sql` | RPC auth (buat akun, reset sandi, audit berantai hash) |
+| 4 | `supabase/02c-rpc-cbt.sql` | RPC bank soal, CBT start/submit, 2FA TOTP, health, sidik jari sync |
+| 5 | `supabase/03-rls-policies.sql` | RLS, views per-role, keanggotaan kolom sensitif |
+| 6 | `supabase/04-storage.sql` | 3 bucket privat + kebijakan Storage |
+| 7 | `supabase/05-seed.sql` | Master formasi (19 kode profesi), settings, periode 2026, counter |
+
+Tanda keberhasilan: pesan `Success. No rows returned` pada setiap eksekusi. Untuk memeriksa cepat, jalankan di SQL Editor:
+
+```sql
+select count(*) from users;         -- 0 (belum ada akun)
+select count(*) from formasi_master; -- 19
+select * from settings;              -- 1 baris default
+```
+
+## 3. Ambil Kredensial Frontend
+
+**Project Settings → API**:
+
+- **Project URL** → `https://xxxxxxxx.supabase.co`
+- **anon public / Publishable key** → kunci panjang `eyJ…`
+
+Kedua nilai ini **aman untuk browser** — keamanan data ditegakkan oleh RLS, bukan oleh kerahasiaan kunci anon.
+> ⚠️ **`service_role` TIDAK BOLEH** ditempatkan di frontend. Kunci itu hanya dipakai alat migrasi (`tools/*.mjs`) di komputer/server Anda.
+
+Buka `index.html`, isi blok konfigurasi:
+
+```js
+window.SIREK_CONFIG = {
+  supabaseUrl:  'https://xxxxxxxx.supabase.co',
+  supabaseAnonKey: 'eyJhbGciOi…'
+};
+```
+
+## 4. Atur Auth (Authentication → Settings)
+
+| Pengaturan | Nilai | Alasan |
+|---|---|---|
+| **Disable sign-ups** | **OFF** (biarkan terbuka) | Registrasi mandiri pelamar adalah fitur SIREK. Pembatasan role tetap dijaga RLS + trigger (setiap pendaftar mandiri selalu ber-role `pelamar`). |
+| **Confirm email** / Enable email confirmation | **OFF** | Supaya registrasi langsung mendapat sesi (persis perilaku `/api/register` versi asli yang langsung menikahkan token). Bila diaktifkan, registrasi tetap berjalan namun pendaftar harus konfirmasi email dulu. |
+| **Password min length** | 8 | Paritas kebijakan versi asli. |
+| Site URL | URL GitHub Pages Anda (mis. `https://USERNAME.github.io/sirek/`) | Dasar tautan auth. |
+| Redirect URLs | tambahkan URL GitHub Pages (dengan & tanpa trailing slash) | Anti open-redirect. |
+
+## 5. Storage (sudah dibuat oleh 04-storage.sql)
+
+Bucket privat yang dibuat (Dashboard → Storage untuk melihat):
+
+- `dokumen-pelamar` — dokumen pelamar (`pelamar/<id-akun>/umum/<jenis>-<waktu>.<ext>`)
+- `template-dokumen` — template resmi panitia (`templates/…`)
+- `arsip-sirek` — foto profil (`avatar/…`) + recycle-bin (`recycle/…`)
+
+Jangan ubah bucket menjadi **public** — seluruh akses isi berkas berjalan lewat **signed URL** berumur terbatas yang diberikan sesuai kewenangan (RLS Storage). Bila Anda ingin menambah bucket lain (mis. `dokumen-seleksi`, `dokumen-kegiatan`, `berita-acara`, `dokumentasi`) untuk kebutuhan baru, tambahkan juga kebijakan Storage serupa di `04-storage.sql` — modul SIREK saat ini memakai tiga bucket di atas sesuai kebutuhan aktual sistem.
+
+## 6. Peran Pengguna & Hak Akses
+
+Role TIDAK diatur di Supabase Auth — melainkan di tabel `users` (kolom `role`/`roles`/`units`) seperti versi asli:
+
+1. Buat akun pertama: daftar mandiri di aplikasi (jadi **pelamar**), lalu promosikan di SQL Editor:
+   ```sql
+   update users set role='superadmin', roles='["superadmin"]'::jsonb where email='email-anda';
+   ```
+2. Selanjutnya kelola akun & role sepenuhnya lewat aplikasi (Superadmin → **Pengguna & Role**) — termasuk membuat akun staf, menetapkan unit, dan menonaktifkan akun.
+
+## 7. 2FA (TOTP) — tetap berfungsi
+
+Fitur verifikasi dua langkah dipertahankan penuh (wajib untuk Superadmin & Operator): Profil → **Aktivasi/Pasang 2FA**. Secret tersimpan pada kolom yang **tidak dapat dibaca klien**; verifikasi dilakukan fungsi SQL (`sirek_2fa_*`, HMAC-SHA1 RFC 6238, jendela ±1, proteksi replay, recovery codes).
+
+## 8. Uji Konektivitas
+
+1. Buka aplikasi (lokal atau GitHub Pages) → landing/login tampil tanpa error konsol.
+2. Login Superadmin → **Pengaturan → Status Sistem** → kartu menampilkan **"Terhubung & berfungsi"** (ini memanggil RPC `sirek_health`).
+3. Buat lowongan pertama → cek tabel `lowongan` di SQL Editor berisi baris tersebut.
+
+---
+
+Lanjut: [PANDUAN-DEPLOY-GITHUB-PAGES.md](PANDUAN-DEPLOY-GITHUB-PAGES.md) · [LAPORAN-MIGRASI.md](LAPORAN-MIGRASI.md) (migrasi data Neon).
