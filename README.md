@@ -47,7 +47,8 @@ SIREK/
 │   └── 06-users-awal.sql   ← akun awal staf: superadmin, operator, penguji, wawancara, kapdus (tanpa pelamar)
 │   └── 07-import-users-neon.sql ← (opsional) impor users dari CSV sistem lama Neon — auth.users + users + profiles
 │   ├── 08-sync-sequence.sql ← SETELAH migrasi: sinkron semua sequence ke max(id) (anti benturan PK)
-│   └── 09-verifikasi-checksum.sql ← jalankan di Neon & Supabase, bandingkan (baris/checksum/NULL/timestamp)
+│   ├── 09-verifikasi-checksum.sql ← jalankan di Neon & Supabase, bandingkan (baris/checksum/NULL/timestamp)
+│   └── 10-pemulihan-superadmin.sql ← (darurat) pulihkan login superadmin: buat akun bila belum ada / reset sandi bila lupa
 ├── tools/
 │   ├── migrasi-neon-ke-supabase.mjs   ← migrasi data + dokumen fisik → Storage
 │   └── verifikasi-migrasi.mjs         ← cocokkan jumlah baris + uji fisik dokumen

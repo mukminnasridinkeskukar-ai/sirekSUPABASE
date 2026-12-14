@@ -27,6 +27,73 @@ Ditemukan pula **2 bug nyata pada pesan kegagalan** (sudah diperbaiki dalam pake
 
 ---
 
+## 1b. HASIL UJI LIVE 14 Desember 2026 — superadmin@sirek.go.id
+
+Uji coba langsung di `https://sirekv1.sdmkdinkeskukar.org/#/login` (browser otomatis):
+
+| Pemeriksaan | Hasil |
+|---|---|
+| Konfigurasi `SIREK_CONFIG` di situs live | **Sudah diisi** (`https://xqaawnsyutlypkigrdlt.supabase.co`) — deploy v61 berjalan |
+| RPC `sirek_health` dari halaman | **200 OK** — koneksi Supabase & database NORMAL (isu CORS/PNA sebelumnya tidak mengganggu login) |
+| Login `superadmin@sirek.go.id` + sandi yang diberikan | **HTTP 400** `invalid_credentials` — "Invalid login credentials" |
+| Login dengan sandi default paket (`Ganti@Sandi2026`) | **HTTP 400** `invalid_credentials` — juga ditolak |
+
+**Interpretasi:** koneksi dan aplikasi sudah sehat; yang gagal hanyalah kredensial di Supabase
+Auth. Karena GoTrue tidak membedakan "email tidak ada" vs "sandi salah", ada dua kemungkinan:
+(1) `supabase/06-users-awal.sql` **belum dijalankan / gagal / dijalankan di project lain**
+(akun belum eksis), atau (2) akun dibuat dengan **sandi lain** dari yang dipakai sekarang.
+
+**Solusi pasti (kedua kasus sekaligus):** jalankan `supabase/10-pemulihan-superadmin.sql`
+di SQL Editor Supabase (ganti `v_sandi` terlebih dahulu). Skrip idempoten: membuat akun bila
+belum ada, mereset sandi + membuang sesi lama bila sudah ada, menautkan baris `users`,
+menghapus 2FA lama, lalu login dengan sandi baru dan **segera ganti sandi di aplikasi**.
+
+> Keamanan: sandi yang pernah dikirim lewat chat dianggap terekspos — setelah pemulihan,
+> ganti ke sandi baru yang tidak pernah dibagikan, dan aktifkan kembali 2FA.
+
+---
+
+## 1c. ERROR SQL 42883 "character varying = uuid" saat menjalankan skrip pemulihan
+
+**Gejala** (SQL Editor Supabase):
+
+```
+ERROR:  42883: operator does not exist: character varying = uuid
+QUERY:  delete from auth.refresh_tokens where user_id = au
+CONTEXT:  PL/pgSQL function inline_code_block line 59 at SQL statement
+```
+
+**Akar masalah — terbukti lewat reproduksi di PostgreSQL lokal (14 Des 2026):** kolom
+`auth.refresh_tokens.user_id` pada project Supabase Anda bertipe **`character varying`**,
+bukan `uuid` seperti skema standar Supabase. Pernyataan
+`delete from auth.refresh_tokens where user_id = au` (variabel `au` bertipe uuid) karenanya
+membandingkan varchar dengan uuid — PostgreSQL menolak dengan 42883. Angka `line 59`
+adalah posisi pernyataan `delete` di dalam DO block (baris 83 pada berkas) — penomoran
+baris plpgsql dikalibrasi langsung di PostgreSQL: reproduksi menghasilkan error yang
+persis identik karakter-demi-karakter.
+
+| Uji lokal | Hasil |
+|---|---|
+| Berkas pemulihan lama di skema standar (`uuid`) | SUKSES — berkas benar untuk Supabase standar |
+| Berkas pemulihan lama dengan kolom `character varying` | **ERROR 42883 identik dengan laporan** |
+| Berkas perbaikan (deteksi tipe) dengan kolom `character varying` | SUKSES |
+| Berkas perbaikan (deteksi tipe) dengan kolom `uuid` | SUKSES (jalur cepat tetap terpakai) |
+
+**Konsekuensi untuk Anda:** DO block berjalan dalam SATU transaksi — saat gagal, SEMUA
+perubahan di-rollback. Database **tidak berubah sama sekali**; berkas aman dijalankan ulang.
+
+**Perbaikan yang sudah diterapkan:** `supabase/10-pemulihan-superadmin.sql` kini mendeteksi
+tipe kolom dulu — bila `uuid`, perbandingan langsung (tetap memakai indeks); tipe lain
+memakai cast dinamis. Saat dijalankan, skrip mencetak NOTICE
+`auth.refresh_tokens.user_id bertipe: ...` sebagai diagnostik.
+
+**Wajib dijalankan ulang juga:** `supabase/02b-rpc-auth.sql` — fungsi RPC
+`sirek_revoke_sessions` (dipakai reset sandi Superadmin & pemulihan token) mengandung pola
+yang sama dan **akan gagal 42883 yang sama** setiap kali reset sandi dilakukan dari aplikasi.
+Berkas baru sudah adaptif; seluruh berkas idempoten — jalankan ulang di SQL Editor.
+
+---
+
 ## 2. Pohon Diagnosis — Cocokkan Pesan yang Anda Lihat
 
 ### A. Pesan: "Email atau kata sandi salah." — terus-menerus, walau sandi yakin benar

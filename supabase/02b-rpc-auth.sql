@@ -131,10 +131,22 @@ begin
 end $fn$ language plpgsql security definer set search_path = public, extensions;
 
 -- Cabut seluruh refresh token pengguna (parity bumpSessionVer)
+-- FIX 42883: tipe kolom auth.refresh_tokens.user_id TIDAK selalu uuid pada sebagian
+-- project (terdeteksi character varying) — perbandingan uuid = varchar memicu
+-- "operator does not exist". Deteksi tipe dulu; jalur cepat uuid tetap memakai
+-- perbandingan langsung (memakai index), tipe lain memakai cast dinamis.
 create or replace function sirek_revoke_sessions(p_auth_uid uuid) returns void as $fn$
+declare v_rt_tipe text;
 begin
   if p_auth_uid is null then return; end if;
-  delete from auth.refresh_tokens where user_id = p_auth_uid;
+  select data_type into v_rt_tipe from information_schema.columns
+    where table_schema = 'auth' and table_name = 'refresh_tokens' and column_name = 'user_id';
+  if v_rt_tipe is null then return; end if;  -- tabel/kolom tidak ada — tidak ada yang dicabut
+  if v_rt_tipe = 'uuid' then
+    delete from auth.refresh_tokens where user_id = p_auth_uid;
+  else
+    execute format('delete from auth.refresh_tokens where user_id = %L::%s', p_auth_uid::text, v_rt_tipe);
+  end if;
 end $fn$ language plpgsql security definer set search_path = public, extensions;
 
 -- Pembuatan akun oleh Superadmin (parity /api/user — hash di server)
