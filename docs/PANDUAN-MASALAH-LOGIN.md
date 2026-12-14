@@ -94,6 +94,38 @@ Berkas baru sudah adaptif; seluruh berkas idempoten — jalankan ulang di SQL Ed
 
 ---
 
+## 1d. HTTP 401 "permission denied" (42501) pada lowongan / settings / counters
+
+**Gejala** (console browser — dapat muncul terutama setelah login berhasil):
+
+```
+Failed to load resource: the server responded with a status of 401
+GET /rest/v1/lowongan → {"code":"42501","message":"permission denied for table lowongan",
+"hint":"Grant the required privileges to the current role with: GRANT SELECT ON public.lowongan TO anon;"}
+```
+
+**Penyebab:** tabel dibuat tanpa hak akses bawaan Supabase — role `anon`,
+`authenticated`, dan `service_role` tidak memiliki GRANT apa pun pada skema `public`.
+RPC tetap bekerja (fungsi ber-SECURITY DEFINER; EXECUTE otomatis untuk PUBLIC), tetapi
+seluruh baca/tulis tabel langsung lewat supabase-js ditolak — sehingga login dapat
+berhasil (GoTrue 200 + token) **namun data aplikasi tetap gagal dimuat**.
+
+**Perbaikan:** jalankan `supabase/11-grants-supabase.sql` — GRANT standar Supabase
+pada seluruh tabel/view/sequence/fungsi yang ada + `alter default privileges` agar
+objek yang dibuat kelak otomatis ber-hak + jaring pengaman RLS. Aman: seluruh 18 tabel
+sudah mengaktifkan RLS + policies (03-rls-policies.sql), sehingga GRANT tidak membuka
+akses di luar policies. Verifikasi bawaan berkas: tabel `has_table_privilege` harus
+menampilkan `true` di semua kolom.
+
+**Status 14 Des 2026 (uji langsung):** setelah skrip pemulihan dijalankan,
+`grant_type=password` untuk `superadmin@sirek.go.id` mengembalikan **HTTP 200 +
+access_token** — kredensial sudah benar; masalah tersisa hanyalah GRANT di atas.
+Baris console `400` pada `sirek_daftar_pelamar` berasal dari JS lama yang masih
+ter-cache (bug auto-daftar yang telah diperbaiki v61) — hilang setelah muat ulang
+2× atau hapus data situs.
+
+---
+
 ## 2. Pohon Diagnosis — Cocokkan Pesan yang Anda Lihat
 
 ### A. Pesan: "Email atau kata sandi salah." — terus-menerus, walau sandi yakin benar
@@ -168,6 +200,42 @@ atau reset sandi (reset juga menutup konfigurasi lama yang bermasalah).
 Pesan ini **versi baru muncul jujur** (sebelumnya disembunyikan). Artinya: konfigurasi kosong
 atau Supabase tidak terjangkau — ikuti bagian A di atas. Tidak ada yang salah dengan sandi Anda.
 
+### F. Sandi benar tetapi tetap "Email tidak terdaftar." — Service Worker membuang header apikey (v1.8.2, SUDAH DIPERBAIKI)
+
+Gejala khas: **kata sandi sudah benar** (dipulihkan lewat skrip / diverifikasi di dashboard
+Supabase), login tetap ditolak dengan pesan "Email tidak terdaftar." — dan di console muncul
+`GET /rest/v1/users_view ... 401` **tepat setelah** `POST /auth/v1/token ... 200`.
+
+**Penyebab (terbukti dengan pengujian browser sungguhan):** handler `fetch` pada Service
+Worker versi lama ikut mencegat **seluruh GET — termasuk permintaan lintas-origin ke
+`*.supabase.co`** — dan pada cache-miss mengulang permintaan memakai `fetch(url)` polos.
+Bentuk itu **membuang seluruh header**, termasuk `apikey` dan `Authorization`. Gateway
+Supabase membalas:
+
+```json
+HTTP 401 {"message":"No API key found in request",
+          "hint":"No `apikey` request header or url param was found."}
+```
+
+Alur kegagalan lengkap: login GoTrue **berhasil** (200) → aplikasi membaca profil dari
+`users_view` (GET) → dibajak SW → header hilang → 401 → aplikasi menanggapinya sebagai
+"profil tidak ada" → sign-out otomatis → toast `EMAIL_NOT_FOUND` → **"Email tidak terdaftar."
+(BUKAN karena email tidak terdaftar dan BUKAN karena sandi salah.)** Setelah halaman dimuat
+ulang (SW sudah aktif), GET publik pun ikut 401 (`lowongan`, `settings`, `counters`) sehingga
+data aplikasi terlihat kosong.
+
+**Perbaikan (sw.js v1.8.2, cache `sirek-v62-supabase`):** permintaan lintas-origin kini
+**tidak disentuh sama sekali** — kembali ke peramban apa adanya dengan seluruh header utuh:
+
+```js
+var __u = new URL(req.url);
+if (__u.origin !== self.location.origin) return;   // Supabase dsb. lewat tanpa dibajak
+```
+
+Caching shell tetap berjalan untuk aset origin sendiri (GitHub Pages). Deploy `sw.js` baru,
+lalu muat ulang halaman **2×** (reload kedua mengaktifkan SW baru). Verifikasi: view-source
+`https://sirekv1.sdmkdinkeskukar.org/sw.js` harus memuat `sirek-v62-supabase`.
+
 ---
 
 ## 3. Ringkasan Perbaikan Kode dalam Paket Ini
@@ -178,6 +246,7 @@ atau Supabase tidak terjangkau — ikuti bagian A di atas. Tidak ada yang salah 
 | `js/views-public.js` | `doLogin()`: saat server tak terjangkau/konfigurasi kosong dan email tidak ada di cache lokal, **penyebab aslinya kini ditampilkan** (bukan pesan misleading dari fallback offline); pesan 409 diubah menjadi arahan yang memutus loop |
 | `index.html` | Komentar blok konfigurasi diberi peringatan tegas: config kosong = semua login pasti gagal |
 | `sw.js` | Cache service worker dinaikkan `sirek-v60-supabase` → `sirek-v61-supabase` agar perangkat yang memasang SW lama menarik versi baru |
+| `sw.js` (v1.8.2) | **Perbaikan kritis:** handler fetch tidak lagi mencegat GET lintas-origin (Supabase). Sebelumnya header `apikey`/`Authorization` dibuang pada refetch → 401 "No API key found in request" → login gagal "Email tidak terdaftar" walau sandi benar. Cache kini `sirek-v62-supabase` |
 | `README.md` | Troubleshooting ditambah 2 gejala di atas |
 
 Tidak ada perubahan skema database, RPC, atau alur bisnis — murni lapisan pesan & fallback.
@@ -189,6 +258,7 @@ Tidak ada perubahan skema database, RPC, atau alur bisnis — murni lapisan pesa
 - [ ] Isi `SIREK_CONFIG` di `index.html` → deploy → buka dengan Ctrl+F5.
 - [ ] Login staf dengan akun dari `06-users-awal.sql` → berhasil masuk dashboard.
 - [ ] Login dengan sandi salah sengaja → pesan kini "Email atau kata sandi salah." (bukan "Email tidak terdaftar").
+- [ ] Login superadmin dengan sandi yang benar pada **perangkat yang SW-nya sudah aktif** (halaman pernah dimuat ulang) → masuk dashboard; tidak ada 401 `users_view` di console.
 - [ ] Dengan config sengaja dikosongkan (uji di tab lain) → pesan kini "Konfigurasi Supabase belum terisi…" (jujur, bukan misleading).
 - [ ] Superadmin reset sandi satu akun → login dengan sandi baru berhasil; sesi lama perangkat lain terputus.
 - [ ] Cek log audit: percobaan gagal tercatat `LOGIN_GAGAL` dengan penyebab yang benar.

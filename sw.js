@@ -20,7 +20,14 @@
    mapping GoTrue "Invalid login credentials" → WRONG_PASS (bukan lagi
    "Email tidak terdaftar."), fallback offline tidak lagi menyembunyikan
    penyebab server, pesan 409 memutus loop daftar-ulang pelamar. */
-var CACHE = 'sirek-v61-supabase';
+/* v1.8.2 FIX KRITIS: cache dinaikkan (v61 → v62) — handler fetch LAMA ikut
+   mencegat GET lintas-origin (Supabase REST/Auth) dan pada cache-miss
+   mengulang permintaan via fetch(url) TANPA header → apikey/Authorization
+   hilang → Supabase menjawab 401 {"message":"No API key found in request"}
+   → fetchAppUser() gagal → aplikasi sign-out → toast "Email tidak terdaftar."
+   padahal kata sandi benar (dan seluruh data pull juga 401). Sekarang
+   permintaan lintas-origin TIDAK diproses sama sekali — lewat apa adanya. */
+var CACHE = 'sirek-v62-supabase';
 var SHELL = [
   './',
   './index.html',
@@ -74,10 +81,18 @@ self.addEventListener('activate', function (e) {
 self.addEventListener('fetch', function (e) {
   var req = e.request;
   if (req.method !== 'GET') return;
+  /* v1.8.2 FIX KRITIS: permintaan LINTAS-ORIGIN (Supabase REST/Auth/Storage
+     di *.supabase.co) TIDAK BOLEH disentuh — membawa header apikey /
+     Authorization yang wajib utuh. Mencegatnya berarti membuang header itu
+     (fetch(url) polos) → 401 "No API key found in request" → login gagal
+     dengan pesan keliru "Email tidak terdaftar" dan data tidak terunggah.
+     Caching shell hanya untuk aset origin sendiri (GitHub Pages). */
+  var __u = new URL(req.url);
+  if (__u.origin !== self.location.origin) return;
   /* v1.3.17: GET /api/* (mis. /api/health) SELALU jaringan — tidak pernah
      disajikan dari cache. Data/status dari database pusat harus selalu
      terbaru agar semua perangkat melihat kondisi yang sama. */
-  if (new URL(req.url).pathname.indexOf('/api/') === 0) return;
+  if (__u.pathname.indexOf('/api/') === 0) return;
   if (req.mode === 'navigate') {
     e.respondWith(
       fetch(req)
