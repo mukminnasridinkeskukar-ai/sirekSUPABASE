@@ -828,10 +828,28 @@ function applyLowongan(id){
   });
   notify(u.id, 'Lamaran terkirim', 'Lamaran Anda untuk posisi ' + lo.jabatan + ' (' + l.id + ') sedang dalam proses verifikasi berkas.', 'ok', '#/pelamar/lamaran');
   saveDB(); closeModal();
-  toast('Lamaran terkirim! Pantau status di halaman Lamaran.', 'ok');
-  /* lepaskan kunci setelah debounce push berjalan (single-flight guard) */
-  setTimeout(function(){ applyLowongan._busy = false; render(); }, 1600);
   nav('#/pelamar/lamaran');
+  /* v2.1.1 KETENTUAN AUDIT D: JANGAN menyatakan "terkirim" sebelum database
+     pusat mengonfirmasi (pola yang sama dengan Simpan Biodata yang sudah
+     menunggu flush). Tunggu konfirmasi push baris ini (maks 15 dtk):
+       - baris masih ada + tanpa galat baru → sukses sejati;
+       - baris dihapus server (LAMARAN_LIMIT/WINDOW/UNIQUE dst.) → alasan
+         ditampilkan oleh runPush; pengajuan TIDAK dinyatakan berhasil;
+       - masih pending (jaringan) → peringatan jelas + retry otomatis. */
+  var lamRef = l;
+  var konfirm = (window.SirekSync && window.SirekSync.flush) ? window.SirekSync.flush() : Promise.resolve(false);
+  konfirm.then(function (ok) {
+    var masihAda = DB.lamaran.indexOf(lamRef) !== -1;
+    if (masihAda && ok) {
+      toast('Lamaran ' + lamRef.id + ' terkirim & tersimpan di server pusat. Pantau status di halaman Lamaran.', 'ok');
+    } else if (masihAda) {
+      toast('Lamaran ' + lamRef.id + ' BELUM terkonfirmasi server (jaringan/gangguan). Sistem mengulang otomatis — pantau Profil → Keamanan Data. Jangan tutup halaman sebelum status tersimpan.', 'warn', 'Menunggu konfirmasi server');
+    }
+    /* baris hilang = server menolak dengan alasan tertulis (toast runPush) */
+    render();
+  }).catch(function () { render(); });
+  /* lepaskan kunci single-flight; render lanjutan ditangani nav() + konfirmasi */
+  setTimeout(function(){ applyLowongan._busy = false; }, 1600);
 }
 
 /* ---------- Pelamar: Status Lamaran & Sanggah ---------- */

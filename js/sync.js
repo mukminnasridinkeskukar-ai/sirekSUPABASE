@@ -872,6 +872,9 @@ function runPush(){
             ST.lastError = msg;
             try { toast(msg, 'warn'); } catch (e3) {}
             try { maybeRenderOnDataChange(); } catch (e4) {}
+            /* v2.1.1: alasan sudah ditampilkan ke pengguna — cegah toast ganda
+               dari notifyError() pada akhir batch yang sama. */
+            warnedError = true;
           }
         } else if (code === 'FK' && j.row && TABLES[j.t] && TABLES[j.t].remove) {
           try { TABLES[j.t].remove(j.id); } catch (e) {}
@@ -1255,6 +1258,15 @@ function maybeRenderOnDataChange(){
 function notifyError(){
   if (warnedError) return;
   warnedError = true;
+  /* v2.1.1 AUDIT (ketentuan D & stabilitas): sebelumnya fungsi ini STUB —
+     kegagalan push (Storage/RLS/jaringan pada files, notifs, users, dll.)
+     tidak pernah terlihat pengguna; data tertahan diulang senyap dan bisa
+     hilang saat reload. Kini satu toast jelas per episode kegagalan
+     (warnedError direset ketika push kembali sukses). */
+  try {
+    toast('Sebagian perubahan BELUM tersimpan di server: ' + (ST.lastError || 'galat tidak diketahui') +
+      '. Sistem mengulang otomatis — periksa koneksi dan pantau Profil → Keamanan Data.', 'err', 'Sinkronisasi');
+  } catch (e) {}
 }
 function pill(){
   var el = document.getElementById('sync-pill');
