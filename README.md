@@ -49,6 +49,8 @@ SIREK/
 │   ├── 08-sync-sequence.sql ← SETELAH migrasi: sinkron semua sequence ke max(id) (anti benturan PK)
 │   ├── 09-verifikasi-checksum.sql ← jalankan di Neon & Supabase, bandingkan (baris/checksum/NULL/timestamp)
 │   └── 10-pemulihan-superadmin.sql ← (darurat) pulihkan login superadmin: buat akun bila belum ada / reset sandi bila lupa
+│   └── 12-paginasi-bank-soal.sql ← (opsional) RPC bank soal berpaginasi p_limit/p_off — bank soal > 1000 soal
+│   └── 13-tautkan-akun-auth.sql ← (perbaikan login) tautkan akun aplikasi ↔ Supabase Auth (auth_uid NULL → login gagal)
 ├── tools/
 │   ├── migrasi-neon-ke-supabase.mjs   ← migrasi data + dokumen fisik → Storage
 │   └── verifikasi-migrasi.mjs         ← cocokkan jumlah baris + uji fisik dokumen
@@ -59,6 +61,7 @@ SIREK/
 │   ├── PANDUAN-KONFIGURASI-SUPABASE.md
 │   ├── PANDUAN-DEPLOY-GITHUB-PAGES.md     (tanpa CMD — lewat antarmuka web GitHub)
 │   ├── PANDUAN-MASALAH-LOGIN.md           (diagnosis "sandi gagal terus" + pohon diagnosis pesan)
+│   ├── PANDUAN-TAUTKAN-AKUN-AUTH.md       (perbaikan "login selain superadmin gagal": penautan akun ↔ Auth)
 │   ├── DAFTAR-PENGUJIAN.md                (checklist per role + hasil uji)
 │   ├── LAPORAN-MIGRASI.md                 (audit, pemetaan, kendala & solusi)
 │   ├── PANDUAN-CUTOVER.md                 (15 langkah peralihan + larangan dual-write)
@@ -119,6 +122,7 @@ Multi-role (maks 3 per pengguna, ditetapkan Superadmin) dan guest (landing publi
 | "Email atau kata sandi salah." terus-menerus walau sandi yakin benar | `window.SIREK_CONFIG` di index.html masih kosong (aplikasi jatuh ke cache lokal) atau Supabase tidak terjangkau (project pause / jaringan kantor memblokir `*.supabase.co`) | Isi URL + Anon Key di `index.html`; pastikan project Supabase aktif — panduan: [docs/PANDUAN-MASALAH-LOGIN.md](docs/PANDUAN-MASALAH-LOGIN.md) |
 | Pesan berputar "Email sudah terdaftar — silakan masuk" saat login | Akun memang ada di server tetapi sandi tidak cocok (akun migrasi Neon / sandi berbeda) | Minta Superadmin mereset sandi (menu Pengguna → Reset Kata Sandi) atau pakai sandi awal dari `sandi-awal-akun-RAHASIA.json` hasil alat migrasi |
 | Data berhenti di 1000 baris (pengguna/pelamar/soal tidak tampil semua) | **v2.0.3 ke bawah:** PostgREST memotong tiap response pada 1000 baris; pull belum berpaginasi | Perbarui `js/sync.js` + `sw.js` ke v2.0.4 (pull berpaginasi otomatis); untuk Bank Soal >1000 jalankan `supabase/12-paginasi-bank-soal.sql` — panduan: [docs/PANDUAN-DATA-LENGKAP.md](docs/PANDUAN-DATA-LENGKAP.md) |
+| Login staf/pelamar lama gagal padahal superadmin normal | **Akun belum tertaut dengan Supabase Auth** (`users.auth_uid` NULL — hasil impor data lama; terverifikasi 14 Des 2026: 1.121 dari 1.326 akun) | Jalankan `supabase/13-tautkan-akun-auth.sql` di SQL Editor (idempotent) — panduan: [docs/PANDUAN-TAUTKAN-AKUN-AUTH.md](docs/PANDUAN-TAUTKAN-AKUN-AUTH.md) |
 
 ---
 

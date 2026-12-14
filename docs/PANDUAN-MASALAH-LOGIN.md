@@ -126,6 +126,31 @@ ter-cache (bug auto-daftar yang telah diperbaiki v61) — hilang setelah muat ul
 
 ---
 
+## 1e. Login selain superadmin gagal — 1.121 akun belum tertaut dengan Supabase Auth (14 Des 2026)
+
+**Gejala:** akun staf riil / pelamar lama gagal login ("Email atau kata sandi salah."
+atau "Email tidak terdaftar."), padahal superadmin normal dan data penggunanya jelas
+ada. Contoh nyata di audit: `LOGIN_GAGAL — amel87.sdmk@gmail.com (operator)`.
+
+**Akar masalah (angka dari server):** dari **1.326** baris `users`, hanya **205**
+yang tertaut (`auth_uid` terisi — hasil impor CSV 200 akun + akun awal staf).
+**1.121 baris** (1.107 pelamar, 9 operator, 3 penguji, 1 kapdus, 1 superadmin legacy)
+diimpor dari sistem lama **tanpa akun `auth.users` dan/atau tanpa `auth_uid`** —
+penghubung antara sesi autentikasi dan data aplikasi tidak ada, sehingga:
+GoTrue menolak (tanpa akun Auth) atau sesi dibuang (baris tak ditemukan).
+
+**Perbaikan:** jalankan `supabase/13-tautkan-akun-auth.sql` di SQL Editor —
+idempotent, menautkan akun yang sudah ada di `auth.users` dan membuatkan akun Auth
+(sandi awal `Ganti@Sandi2026`, dapat disunting) untuk yang belum, **kecuali** baris
+superadmin legacy yang sengaja dilewati demi keamanan. Panduan lengkap + checklist:
+[docs/PANDUAN-TAUTKAN-AKUN-AUTH.md](PANDUAN-TAUTKAN-AKUN-AUTH.md).
+
+**Pendamping (v2.0.5):** pesan kegagalan kini jujur — "belum tertaut (auth_uid
+kosong)" tidak lagi tampil sebagai "Email tidak terdaftar." (`js/sync.js`,
+`js/views-public.js`, cache SW `sirek-v64-supabase`).
+
+---
+
 ## 2. Pohon Diagnosis — Cocokkan Pesan yang Anda Lihat
 
 ### A. Pesan: "Email atau kata sandi salah." — terus-menerus, walau sandi yakin benar
@@ -248,6 +273,10 @@ lalu muat ulang halaman **2×** (reload kedua mengaktifkan SW baru). Verifikasi:
 | `sw.js` | Cache service worker dinaikkan `sirek-v60-supabase` → `sirek-v61-supabase` agar perangkat yang memasang SW lama menarik versi baru |
 | `sw.js` (v1.8.2) | **Perbaikan kritis:** handler fetch tidak lagi mencegat GET lintas-origin (Supabase). Sebelumnya header `apikey`/`Authorization` dibuang pada refetch → 401 "No API key found in request" → login gagal "Email tidak terdaftar" walau sandi benar. Cache kini `sirek-v62-supabase` |
 | `README.md` | Troubleshooting ditambah 2 gejala di atas |
+| `supabase/13-tautkan-akun-auth.sql` (v2.0.5) | **Perbaikan inti login non-superadmin:** menautkan 1.121 akun aplikasi ↔ Supabase Auth (taut bila akun Auth sudah ada, buat bila belum — sandi awal dapat disunting; superadmin legacy dilewati demi keamanan). Idempotent + 3 kueri verifikasi + jejak audit `TAUT_AKUN_AUTH` |
+| `js/sync.js` (v2.0.5) | Kasus "sesi terbuka tetapi akun belum tertaut" (auth_uid kosong) kini menampilkan penyebab & solusi yang benar — bukan lagi "Akun tidak terdaftar." |
+| `js/views-public.js` (v2.0.5) | Jalur `EMAIL_NOT_FOUND` tanpa baris lokal menampilkan pesan server yang akurat (bukan "Email tidak terdaftar.") |
+| `sw.js` (v2.0.5) | Cache `sirek-v63-supabase` → `sirek-v64-supabase` |
 
 Tidak ada perubahan skema database, RPC, atau alur bisnis — murni lapisan pesan & fallback.
 

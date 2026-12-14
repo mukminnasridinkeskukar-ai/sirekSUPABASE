@@ -31,7 +31,12 @@
    1000 baris/request): data pengguna/lamaran/audit dkk. kini termuat UTUH
    sesuai jumlah di Supabase; daftar Pengguna berpaginasi di sisi tampilan;
    Status Sistem menampilkan server vs salinan lokal. */
-var CACHE = 'sirek-v63-supabase';
+/* v2.0.5: cache dinaikkan (v63 → v64) — pesan kegagalan login kini akurat:
+   akun terautentikasi tetapi BELUM TAUT dengan data aplikasi (auth_uid kosong,
+   kasus akun impor data lama) tidak lagi tampil sebagai "Email tidak
+   terdaftar." — sekarang menyebut penyebab & solusi (skrip penautan akun).
+   Perbaikan inti ada di sisi database: supabase/13-tautkan-akun-auth.sql. */
+var CACHE = 'sirek-v64-supabase';
 var SHELL = [
   './',
   './index.html',

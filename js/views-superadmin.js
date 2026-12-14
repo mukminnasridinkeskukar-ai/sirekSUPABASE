@@ -964,7 +964,7 @@ function settingsView(){
     '<div class="field"><label>Batas Sanggah (hari)</label><input class="input" type="number" id="s-sg" min="1" max="14" value="' + s.sanggahDays + '"><div class="f-hint">Standar kebijakan: 3 hari sejak keputusan penolakan berkas.</div></div>' +
     '</div>' +
   '</div></div>' +
-  dbCardHtml() +
+  '<div id="s-db-card">' + dbCardHtml() + '</div>' +
   '<div class="card" style="border-color:var(--danger)"><div class="card-h"><h3 class="h-font" style="color:var(--danger)">' + I('alert') + ' Zona Berbahaya</h3></div><div class="card-b">' +
     '<p class="small muted mb-12">Reset akan mengembalikan seluruh data (pengguna, lamaran, nilai, audit) ke kondisi awal prototipe. Gunakan hanya di lingkungan uji.</p>' +
     '<button class="btn btn-dan" type="button" data-action="reset-data">' + I('refresh') + ' Reset Seluruh Data</button>' +
@@ -978,6 +978,20 @@ function dbCardHtml(){
   var NS = window.SirekSync || null;
   var st = NS ? NS.status : {status:'off', pending:0, lastSync:null};
   var h = NS && NS.getHealth ? NS.getHealth() : null;
+  /* v2.0.5 RAPIKAN: kartu kini menyegarkan dirinya sendiri — sebelumnya,
+     bila dirender sebelum probe pertama selesai (HEALTH=null), kartu menampilkan
+     "Belum dikonfigurasi" padahal sistem terhubung, dan tetap salah sampai
+     tombol Periksa Koneksi diklik. Sekarang probe otomatis dijalankan sekali
+     dan HANYA kartu ini yang diperbarui (form pengaturan tidak dirender ulang,
+     isian yang belum disimpan tetap utuh). */
+  if (NS && !h && !dbCardHtml._probe) {
+    dbCardHtml._probe = true;
+    NS.probeHealth(true).then(function () {
+      dbCardHtml._probe = false;
+      var el = document.getElementById('s-db-card');
+      if (el && (window.location.hash || '').indexOf('/pengaturan') >= 0) el.innerHTML = dbCardHtml();
+    }).catch(function () { dbCardHtml._probe = false; });
+  }
   var db = h && h.db ? h.db : null;
   var LABELS = {off:'Tidak terhubung', connecting:'Menyambung…', pulling:'Memuat…', pushing:'Menyimpan…', dirty:'Menyimpan…', ok:'Terhubung', guest:'Terhubung (baca)', error:'Gagal'};
   var okServer = !!(db && db.configured && db.reachable);

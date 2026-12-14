@@ -1408,7 +1408,13 @@ function serverLogin(email, pass, otp){
         if (!found || !AUTH.appUser) {
           return sb.auth.signOut().then(function () {
             AUTH.authUid = null; AUTH.appUser = null;
-            return { ok: false, status: 404, err: 'Akun tidak terdaftar pada database aplikasi. Hubungi Superadmin.', code: 'EMAIL_NOT_FOUND' };
+            /* v2.0.5 FIX: pesan lama "Akun tidak terdaftar pada database
+               aplikasi" MENYESATKAN — kasus nyata (impor data lama): akun
+               TERDAFTAR di tabel users tetapi auth_uid-nya NULL (belum
+               tertaut dengan Supabase Auth), sehingga pencarian berdasar
+               auth_uid tidak menemukan baris. Pesan baru menyebut penyebab
+               dan solusinya. */
+            return { ok: false, status: 404, err: 'Sesi autentikasi terbuka, tetapi akun belum tertaut dengan data pengguna SIREK (auth_uid kosong — akun berasal dari impor data lama). Hubungi Superadmin agar skrip penautan akun dijalankan (supabase/13-tautkan-akun-auth.sql).', code: 'EMAIL_NOT_FOUND' };
           });
         }
         var u = AUTH.appUser;

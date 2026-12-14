@@ -265,8 +265,12 @@ function doLogin(e){
           });
           return;
         }
-        toast(lu ? 'Email atau kata sandi salah.' : 'Email tidak terdaftar.', 'err');
-        audit('unknown','LOGIN_GAGAL', email, lu ? 'Sandi tidak cocok dengan akun lokal' : 'Email tidak terdaftar di server'); saveDB();
+        /* v2.0.5 FIX: bila tidak ada baris lokal, JANGAN mengatakan "Email
+           tidak terdaftar." — server baru saja menyatakan sesi autentikasi
+           TERBUKA tetapi baris users belum tertaut (auth_uid kosong, kasus
+           akun impor data lama). Tampilkan pesan server yang akurat. */
+        toast(lu ? 'Email atau kata sandi salah.' : (r.err || 'Email tidak terdaftar.'), 'err');
+        audit('unknown','LOGIN_GAGAL', email, lu ? 'Sandi tidak cocok dengan akun lokal' : (r.err || 'Email tidak terdaftar di server')); saveDB();
         return;
       }
       if(r && r.err && !r.off){ toast(r.err, 'err'); audit('unknown','LOGIN_GAGAL', email, 'Percobaan login gagal'); saveDB(); return; }

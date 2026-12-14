@@ -1,83 +1,68 @@
-# CEKLIS — Login Superadmin SIREK (status: sandi PULIH, tinggal deploy sw.js v62)
+# CEKLIS — Login SIREK (status: superadmin PULIH; sisanya = penautan 1.121 akun + deploy sw.js v64)
 
-> **Update pemeriksaan (terverifikasi dengan browser sungguhan):**
-> 1. Sandi `Aida2007###` **SUDAH DITERIMA** oleh Supabase GoTrue — `POST /auth/v1/token` → **HTTP 200**, token diterbitkan. Skrip pemulihan Anda **sudah berhasil**. Tidak perlu diulang.
-> 2. Profil superadmin di tabel `users`/`users_view` **ada dan bisa dibaca** (role `superadmin`, `active=true`).
-> 3. Penyebab "Email tidak terdaftar." yang tersisa = **bug Service Worker v61**: permintaan GET ke Supabase di-*intercept* dan diulang **tanpa header `apikey`/`Authorization`** → 401 `No API key found in request` → aplikasi salah menyimpulkan "profil tidak ada" → sign-out → toast "Email tidak terdaftar." Padahal email DAN sandi benar.
+> **Update 14 Desember 2026 (pemeriksaan penuh terhadap file lengkap + server produksi):**
+> 1. Login **superadmin** — sudah pulih dan terverifikasi: `POST /auth/v1/token` sandi `Aida2007###` → **HTTP 200**; bug Service Worker (pemotongan header) sudah diperbaiki sejak v62.
+> 2. Login **selain superadmin** — akar masalah ditemukan: **1.121 dari 1.326 akun belum tertaut dengan Supabase Auth** (`users.auth_uid` NULL / akun Auth tidak ada). Hampir semua akun staf riil ikut: 9 dari 11 operator, 3 dari 5 penguji, 1 kapdus (`ismimufidahim@gmail.com`), 1.107 pelamar. Contoh nyata di audit: `LOGIN_GAGAL — amel87.sdmk@gmail.com`.
+> 3. Bukan bug aplikasi, bukan salah sandi — data penggunanya ada; yang belum ada adalah **akun Auth + penghubung `auth_uid`**. Akun-akun yang sudah tertaut (205) login normal.
+> 4. Batas "1000 pengguna" — sudah selesai di v2.0.4 (pull berpaginasi); server kini melaporkan **1.326** pengguna dan seluruhnya termuat.
 >
-> Satu-satnya tindakan yang masih perlu: **deploy `sw.js` versi 62** (Langkah 1 di bawah), lalu muat ulang halaman 2×.
+> **Dua tindakan yang tersisa:** (A) jalankan skrip penautan di SQL Editor, (B) deploy 3 berkas kode (v2.0.5).
 
 ---
 
-## Langkah 1 — Deploy `sw.js` v62 (perbaikan kritis)
+## Langkah A — Jalankan `supabase/13-tautkan-akun-auth.sql` (perbaikan inti)
 
-1. Ambil `sw.js` baru dari paket `SIREK-perbaikan-login-v62.zip`.
-2. Salin/menimpa `sw.js` di **root repository GitHub** situs (sejajar `index.html`).
-3. Commit → push → tunggu GitHub Pages selesai build (± 1 menit; lihat tab *Actions*).
+1. Supabase Dashboard → **SQL Editor** → New query.
+2. Tempel **seluruh isi** `supabase/13-tautkan-akun-auth.sql`.
+3. (Opsional) sunting sandi awal `v_sandi` di bagian atas blok (bawaan `Ganti@Sandi2026`).
+4. **Run** → tunggu 1–3 menit sampai `RINGKASAN` muncul (±1.120 akun × bcrypt).
+5. Verifikasi bawaan skrip: `tanpa_auth = 0` untuk semua role (superadmin legacy sengaja dilewati — demi keamanan; superadmin resmi `superadmin@sirek.go.id` sudah aktif).
+6. Uji langsung: login akun yang tadinya gagal (mis. `amel87.sdmk@gmail.com`, `ismimufidahim@gmail.com`) dengan sandi awal → masuk dashboard.
+7. Minta setiap pengguna **ganti sandi setelah login pertama** (atau reset satuan via Superadmin → Pengguna).
 
-Isi perubahan (v61 → v62):
+Detail lengkap: [docs/PANDUAN-TAUTKAN-AKUN-AUTH.md](docs/PANDUAN-TAUTKAN-AKUN-AUTH.md).
 
-```js
-/* v1.8.2 FIX KRITIS: ... */
-var __u = new URL(req.url);
-if (__u.origin !== self.location.origin) return;   // Supabase lewat tanpa dibajak
-```
+## Langkah B — Deploy kode v2.0.5 (pesan kegagalan yang akurat)
 
-Sebelumnya: `fetch` handler ikut mencegat **semua** GET — termasuk lintas-origin ke
-`*.supabase.co` — lalu mengulangnya via `fetch(url)` polos sehingga header `apikey`
-dan `Authorization` **hilang**. Itulah sumber 401 `users_view` dan pesan
-"Email tidak terdaftar." setelah sandi benar.
+1. Salin ke repo GitHub (posisi sama): `js/sync.js`, `js/views-public.js`, `sw.js`, `supabase/13-tautkan-akun-auth.sql`, `docs/PANDUAN-TAUTKAN-AKUN-AUTH.md`.
+2. Commit → push → tunggu Pages build ±1 menit.
+3. Verifikasi `https://sirekv1.sdmkdinkeskukar.org/sw.js` memuat `sirek-v64-supabase`.
+4. Muat ulang halaman **2×** (reload kedua mengaktifkan SW baru).
 
-## Langkah 2 — Verifikasi SW baru sudah tayang
+> Skrip SQL (Langkah A) adalah yang memulihkan login. Langkah B hanya menyempurnakan
+> isi pesan bila kelak ada kasus serupa — urutan yang disarankan: **A dulu, lalu B**.
 
-Buka `https://sirekv1.sdmkdinkeskukar.org/sw.js` di browser (atau curl). Baris
-`var CACHE = '...'` harus berbunyi:
+## Langkah C — Rapikan keamanan setelah masuk
 
-```
-var CACHE = 'sirek-v62-supabase';
-```
-
-Bila masih `v61` → build Pages belum selesai / file belum ter-push.
-
-## Langkah 3 — Muat ulang halaman 2×, lalu login
-
-1. Buka `https://sirekv1.sdmkdinkeskukar.org/#/login` → **Ctrl+Shift+R** (hard reload).
-2. Reload **sekali lagi** (reload kedua mengaktifkan Service Worker baru — perilaku standar PWA).
-3. Login: `superadmin@sirek.go.id` + sandi yang Anda set di `v_sandi`
-   (saat ini di server terverifikasi: **`Aida2007###`**).
-
-**Hasil uji yang sama pada versi v62 (lokal, browser sungguhan):**
-`token 200 → users_view 200 → masuk dashboard #/app` — sinkronisasi data berjalan
-(DELETE audit 204, pull users 200).
-
-## Langkah 4 — Rapikan keamanan setelah masuk
-
-1. Menu **Profil → Ubah Kata Sandi** → ganti ke sandi final yang tidak pernah dibagikan
-   (sandi lama pernah dibagikan di chat → dianggap terekspos).
-2. Aktifkan kembali **2FA** untuk akun superadmin.
-3. Dashboard Supabase → Authentication → Users → pastikan hanya akun staf yang dikenal.
+1. **Profil → Ubah Kata Sandi** — ganti sandi superadmin ke yang final (sandi lama pernah terekspos di chat).
+2. Aktifkan **2FA** untuk superadmin & operator.
+3. Dashboard Supabase → Authentication → Users → jumlah harus ±1.531 (1.326 pengguna aplikasi ± pendaftar baru); hanya akun yang dikenal.
 
 ---
 
-## Bila setelah deploy v62 login masih gagal
+## Pohon diagnosis terkini (v2.0.5)
 
 | Gejala | Kemungkinan | Cek |
 |---|---|---|
-| `sw.js` masih memuat `v61` | Build Pages belum selesai / push belum sampai | Tunggu ±1 menit, tab Actions; ulang Langkah 2 |
-| 401 `users_view` masih muncul setelah reload 2× | Perangkat masih memakai SW lama dari cache | Hapus data situs (DevTools → Application → Clear storage) lalu muat ulang |
-| `invalid_credentials` (400) | Sandi yang diketik ≠ isi `v_sandi` saat skrip dijalankan | Login dengan nilai `v_sandi` yang Anda pakai (terverifikasi saat ini: `Aida2007###`) |
-| **401 / `permission denied for table ...` (42501)** | Tabel tanpa GRANT standar Supabase | Jalankan `11-grants-supabase.sql` di SQL Editor |
-| 400 pada `sirek_daftar_pelamar` | Browser masih menjalankan JS lama | Reload 2× / hapus data situs |
+| `sw.js` masih `v63` | Build Pages belum selesai / belum push | Tunggu ±1 menit; ulang verifikasi |
+| Login staf: `invalid_credentials` (400) | Skrip penautan belum dijalankan, atau sandi ≠ `v_sandi` | Jalankan Langkah A; login dengan sandi awal |
+| Login staf: "belum tertaut (auth_uid kosong)" | Baris users ada, akun Auth ada, penautan belum jalan | Jalankan Langkah A (idempotent) |
+| 401 `permission denied ...` (42501) | Tabel tanpa GRANT | Jalankan `11-grants-supabase.sql` |
+| Daftar Pengguna berhenti di 1000 | SW/JS masih versi lama | Deploy v2.0.4+ (sync.js berpaginasi), reload 2× |
 | Console 400/401 tetapi aplikasi masuk | Sisa log percobaan lama | Abaikan — sesi sudah aktif |
 
 ---
 
-## Bukti pemeriksaan (ringkas)
+## Bukti pemeriksaan (ringkas — 14 Desember 2026)
 
 | Uji | Hasil |
 |---|---|
-| `POST /auth/v1/token` sandi `Aida2007###` (curl + browser) | **200** — sandi valid |
-| `GET /rest/v1/users_view?auth_uid=eq.ab9df60b…` (curl, token valid) | **200** — profil ada, RLS & GRANT sehat |
-| Login di situs live (browser baru, SW v61 aktif) | token **200** → `users_view` **401** `No API key found in request` → sign-out → toast "Email tidak terdaftar." |
-| Reload situs live (SW v61 aktif) | GET `lowongan`/`settings`/`counters` ikut **401** — SW membuang header semua GET lintas-origin |
-| Login dengan `sw.js` v62 (browser sungguhan, backend asli) | `users_view` **200** → **masuk dashboard `#/app`** |
+| `POST /auth/v1/token` sandi `Aida2007###` | **200** — login superadmin pulih |
+| `sirek_health` | `users: 1326`, reachable — Status Sistem menampilkan angka utuh |
+| `users_view` (sesi superadmin) | 1.326 baris; **205 tertaut, 1.121 `auth_uid` NULL**; tanpa duplikat email/auth_uid |
+| Distribusi yang tidak tertaut | 1.107 pelamar, 9 operator, 3 penguji, 1 kapdus, 1 superadmin legacy |
+| GoTrue langsung pada 4 email tanpa tautan | `400 Invalid login credentials` — akun Auth memang belum ada |
+| Audit 14 Des 06:26 | Pelamar tertaut login normal (`LOGIN_OK imadewindhusuputra`) |
+| Audit 14 Des 06:34 | `LOGIN_GAGAL amel87.sdmk@gmail.com` — operator tidak tertaut (bukti gejala) |
+| RPC `sirek_bank_soal` dgn paginasi | Berjalan tanpa galat (patch 12 aktif) |
+| Login akun tertaut di browser sungguhan (v62+) | token 200 → users_view 200 → dashboard `#/app` |
