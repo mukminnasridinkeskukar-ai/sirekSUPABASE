@@ -1,0 +1,69 @@
+# ==================================================================
+# SIREK — Contoh blok server NGINX untuk SERVER INTERNAL (LAN)
+# ==================================================================
+# Pemakaian:
+#   1. Simpan mis. sebagai /etc/nginx/sites-available/sirek.conf
+#   2. ln -s /etc/nginx/sites-available/sirek.conf /etc/nginx/sites-enabled/
+#   3. Uji: nginx -t   lalu   systemctl reload nginx
+#
+# Konteks: mengatasi blokir Chrome "Private Network Access" (CORS:
+# more-private address space `local`) ketika SIREK dilayani via HTTP
+# di jaringan lokal. Header ini MENGURANGI dampak blokir, namun solusi
+# tuntas tetap HTTPS — baca docs/PANDUAN-PERBAIKAN-CORS-PNA.md.
+# ==================================================================
+
+server {
+    listen 80;
+    server_name sirekv1.sdmkdinkeskukar.org;
+
+    # ---- SESUAIKAN: lokasi folder SIREK di server ----
+    root /var/www/sirek;
+    index index.html;
+
+    # ---- Tipe MIME yang benar untuk manifest PWA ----
+    location = /manifest.webmanifest {
+        types { }
+        default_type application/manifest+json;
+        add_header Cache-Control "max-age=600";
+    }
+
+    # ---- CORS dasar + dukungan Chrome Private Network Access ----
+    add_header Access-Control-Allow-Origin "*" always;
+    add_header Access-Control-Allow-Methods "GET, POST, OPTIONS" always;
+    add_header Access-Control-Allow-Headers "Origin, Content-Type, Accept, Authorization, Access-Control-Request-Private-Network" always;
+
+    # Jawab preflight PNA: bila Chrome mengirim
+    # Access-Control-Request-Private-Network: true, balas dengan izin.
+    if ($http_access_control_request_private_network = "true") {
+        add_header Access-Control-Allow-Private-Network "true" always;
+    }
+
+    # Balas preflight OPTIONS tanpa menyentuh berkas
+    if ($request_method = OPTIONS) {
+        return 204;
+    }
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}
+
+# ==================================================================
+# PENTING — Solusi tuntas tetap HTTPS. Contoh kerangka TLS internal:
+#
+# server {
+#     listen 443 ssl;
+#     server_name sirekv1.sdmkdinkeskukar.org;
+#     root /var/www/sirek;
+#     index index.html;
+#
+#     ssl_certificate     /etc/nginx/ssl/sirek-internal.crt;   # sertifikat internal CA / mkcert
+#     ssl_certificate_key /etc/nginx/ssl/sirek-internal.key;
+#
+#     location / {
+#         try_files $uri $uri/ /index.html;
+#     }
+# }
+#
+# Lihat docs/PANDUAN-PERBAIKAN-CORS-PNA.md bagian 4 Opsi A.
+# ==================================================================

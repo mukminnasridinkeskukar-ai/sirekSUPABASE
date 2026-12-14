@@ -51,6 +51,9 @@ SIREK/
 ├── tools/
 │   ├── migrasi-neon-ke-supabase.mjs   ← migrasi data + dokumen fisik → Storage
 │   └── verifikasi-migrasi.mjs         ← cocokkan jumlah baris + uji fisik dokumen
+├── deploy/
+│   ├── htaccess-internal-server.example   ← konfigurasi Apache utk server internal LAN (CORS/PNA)
+│   └── nginx-internal-server.conf.example ← padanan Nginx (CORS/PNA + MIME manifest)
 ├── docs/
 │   ├── PANDUAN-KONFIGURASI-SUPABASE.md
 │   ├── PANDUAN-DEPLOY-GITHUB-PAGES.md     (tanpa CMD — lewat antarmuka web GitHub)
@@ -110,6 +113,7 @@ Multi-role (maks 3 per pengguna, ditetapkan Superadmin) dan guest (landing publi
 | Semua akun lama tidak bisa login | Hash sandi PBKDF2 tidak dapat dipindah ke Supabase Auth | Gunakan `sandi-awal-akun-RAHASIA.json` dari alat migrasi, atau terbitkan token reset (Superadmin → 🔒) |
 | "Berkas belum terunggah di penyimpanan" | Baris legacy tanpa fisik / migrasi dokumen belum dijalankan | Jalankan ulang alat migrasi + verifikasi |
 | Halaman 404 saat refresh | Pages memakai routing hash | Pastikan `index.html` di root dan `.nojekyll` ada (sudah disertakan) |
+| Error CORS "more-private address space `local`" — CSS/manifest diblokir Chrome | Halaman dibuka lewat **http://** dari jaringan lokal (fitur Chrome *Private Network Access*) | Akses via **https://** + aktifkan *Enforce HTTPS* di GitHub Pages — panduan: [docs/PANDUAN-PERBAIKAN-CORS-PNA.md](docs/PANDUAN-PERBAIKAN-CORS-PNA.md) |
 
 ---
 

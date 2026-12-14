@@ -1,0 +1,46 @@
+# ==================================================================
+# SIREK — Contoh konfigurasi APACHE untuk SERVER INTERNAL (LAN)
+# ==================================================================
+# Pemakaian:
+#   1. Simpan sebagai ".htaccess" di folder SIREK pada server internal
+#      (atau salin isinya ke <VirtualHost> / sites-available/*.conf).
+#   2. Pastikan mod_headers aktif:  a2enmod headers && systemctl restart apache2
+#   3. AllowOverride harus mengizinkan:  AllowOverride All
+#
+# Konteks: mengatasi blokir Chrome "Private Network Access" (CORS:
+# more-private address space `local`) ketika SIREK dilayani via HTTP
+# di jaringan lokal. Header ini MENGURANGI dampak blokir, namun solusi
+# tuntas tetap HTTPS — baca docs/PANDUAN-PERBAIKAN-CORS-PNA.md.
+# ==================================================================
+
+<IfModule mod_headers.c>
+  # --- CORS dasar (izinkan akses dari host/IP lain di LAN) ---
+  Header always set Access-Control-Allow-Origin "*"
+  Header always set Access-Control-Allow-Methods "GET, POST, OPTIONS"
+  Header always set Access-Control-Allow-Headers "Origin, Content-Type, Accept, Authorization, Access-Control-Request-Private-Network"
+
+  # --- Chrome Private Network Access (PNA) ---
+  # Jawab preflight yang meminta izin jaringan privat. Chrome mengirim
+  # header permintaan "Access-Control-Request-Private-Network: true";
+  # server wajib menjawab "Access-Control-Allow-Private-Network: true".
+  Header always set Access-Control-Allow-Private-Network "true" "expr=%{HTTP:Access-Control-Request-Private-Network} == 'true'"
+</IfModule>
+
+# --- Tipe MIME yang benar untuk manifest PWA ---
+# Tanpa baris ini Chrome bisa menolak manifest.webmanifest.
+AddType application/manifest+json .webmanifest
+
+# --- (Opsional namun disarankan) Cache aset shell ---
+<IfModule mod_expires.c>
+  ExpiresActive On
+  ExpiresByType text/css "access plus 1 hour"
+  ExpiresByType application/javascript "access plus 1 hour"
+  ExpiresByType application/manifest+json "access plus 10 minutes"
+</IfModule>
+
+# ==================================================================
+# PENTING — Solusi tuntas tetap HTTPS:
+#   <VirtualHost *:443> + SSLEngine on + sertifikat (internal CA /
+#   mkcert yang di-trust klien, atau Let's Encrypt metode DNS-01).
+#   Lihat docs/PANDUAN-PERBAIKAN-CORS-PNA.md bagian 4 Opsi A.
+# ==================================================================
