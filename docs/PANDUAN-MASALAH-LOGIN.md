@@ -1,0 +1,140 @@
+# PANDUAN — Mengapa Kata Sandi Terus Gagal di SIREK (dan Cara Memperbaikinya)
+
+Tanggal pemeriksaan: 14 Desember 2026
+Objek: SIREK v2.0 (Supabase Auth) — alur login `views-public.js` → `sync.js` → Supabase GoTrue
+
+---
+
+## 1. Ringkasan Temuan
+
+Alur login SIREK: halaman Masuk → `serverLogin()` → `supabase.auth.signInWithPassword()`.
+Bila server tidak dapat dihubungi, aplikasi **secara otomatis jatuh ke mode offline** dan
+memverifikasi sandi terhadap **cache lokal peramban** — inilah sumber hampir semua laporan
+"sandi gagal terus": cache lokal pada perangkat baru **kosong**, sehingga **apa pun** yang
+diketik pasti gagal dengan pesan *"Email atau kata sandi salah."*
+
+Ditemukan pula **2 bug nyata pada pesan kegagalan** (sudah diperbaiki dalam paket ini):
+
+1. **Mapping salah di `js/sync.js`** — Supabase (GoTrue) mengembalikan satu pesan yang sama,
+   *"Invalid login credentials"*, baik untuk **email tak dikenal** maupun **sandi salah**.
+   Kode lama memetakannya menjadi *"Email tidak terdaftar."* + kode `EMAIL_NOT_FOUND`, yang
+   memicu jalur daftar-ulang pelamar → ditolak server 409 → pengguna muncul di loop
+   *"Email sudah terdaftar — silakan masuk dengan akun tersebut."* tanpa henti.
+2. **Fallback offline yang menyembunyikan penyebab di `js/views-public.js`** — saat
+   `SIREK_CONFIG` kosong atau Supabase tidak terjangkau, pesan penyebab aslinya tidak
+   ditampilkan (tidak ada toast), pengguna hanya melihat *"Email atau kata sandi salah."*
+   dari cache lokal — padahal sandinya benar.
+
+---
+
+## 2. Pohon Diagnosis — Cocokkan Pesan yang Anda Lihat
+
+### A. Pesan: "Email atau kata sandi salah." — terus-menerus, walau sandi yakin benar
+
+**Penyebab #1 (paling sering): `window.SIREK_CONFIG` di `index.html` masih KOSONG.**
+Saat pemeriksaan, nilai ini **masih kosong** baik di zip maupun di situs yang live.
+Aplikasi tanpa konfigurasi = selalu mode offline = selalu gagal.
+
+Perbaikan:
+1. Buka `index.html`, isi:
+   ```js
+   window.SIREK_CONFIG = {
+     supabaseUrl: 'https://xxxxxxxxxxxxxxxx.supabase.co',  // Project Settings → API
+     supabaseAnonKey: '<Anon / Publishable Key>'
+   };
+   ```
+2. Deploy ulang (push ke GitHub), muat ulang halaman dengan Ctrl+F5.
+3. Verifikasi cepat tanpa deploy: buka
+   `https://sirekv1.sdmkdinkeskukar.org/?sburl=<URL-Supabase>&sbkey=<AnonKey>`
+   (dukungan bawaan `js/supabase.js` — hanya untuk uji cepat, jangan dijadikan permanen).
+
+**Penyebab #2: Supabase tidak terjangkau.**
+- Project Supabase **pause** — paket free tier otomatis pause setelah ±1 minggu tidak aktif.
+  Buka Dashboard Supabase → jika tampak "Project paused" → **Restore project**.
+- Jaringan kantor/proxy **memblokir `*.supabase.co`**. Uji dari PC kantor:
+  buka `https://<project-ref>.supabase.co/rest/v1/` di browser — bila gagal total,
+  minta TI kantor membuka domain tersebut (ini jaringan yang sama yang sebelumnya
+  menimbulkan isu address space `local` pada domain sirekv1 — cek
+  `docs/PANDUAN-PERBAIKAN-CORS-PNA.md`).
+
+Setelah perbaikan ini, login yang benar akan menghasilkan pesan **"Selamat datang, ..."**.
+
+### B. Pesan: "Email tidak terdaftar." (pada versi lama) / "Email atau kata sandi salah." (versi baru)
+
+Berarti permintaan **benar-benar sampai ke Supabase** namun kredensial ditolak. Karena GoTrue
+tidak membedakan email vs sandi, periksa berurutan:
+
+1. **Salah ketik** — caps lock, spasi di awal/akhir, email salah domain.
+   Catatan: email disimpan huruf kecil; ketikan email besar/kecil tetap diterima.
+2. **Akun belum pernah dibuat di Supabase** — jalankan `supabase/06-users-awal.sql`
+   (akun staf) di SQL Editor. Sandi awal = nilai variabel `v_sandi` yang dipakai saat
+   menjalankan skrip tersebut (default pada paket: `Ganti@Sandi2026` — WAJIB diganti
+   sebelum produksi; bila sudah diganti saat itu, gunakan nilai yang waktu itu dipakai).
+3. **Akun lama migrasi Neon** — hash PBKDF2 sistem lama **tidak dapat dipindahkan** ke
+   Supabase Auth, jadi sandi lama **memang tidak bisa dipakai**. Solusi resmi:
+   - gunakan sandi awal dari berkas `sandi-awal-akun-RAHASIA.json` yang dihasilkan
+     `tools/migrasi-neon-ke-supabase.mjs`, **atau**
+   - minta Superadmin mereset: menu **Pengguna → tombol Reset Kata Sandi**
+     (RPC `sirek_admin_reset_pass` — bcrypt baru + seluruh sesi lama ditutup), **atau**
+   - Superadmin menerbitkan token pemulihan (Superadmin → ikon 🔒 → bagikan tautan
+     `#/reset?token=…` — berlaku terbatas).
+
+### C. Loop: "Email sudah terdaftar — silakan masuk dengan akun tersebut." berulang
+
+Ini **bug versi lama** (sudah diperbaiki di paket ini): email memang sudah ada di server
+tetapi sandi yang diketik tidak cocok, lalu aplikasi mencoba mendaftarkan ulang dan ditolak 409.
+Perbaikan versi baru menampilkan pesan yang benar:
+*"Email sudah terdaftar di server, tetapi tidak cocok dengan kata sandi ini. Minta Superadmin
+mereset kata sandi Anda."*
+Langkah Anda: **Superadmin → Pengguna → Reset Kata Sandi** untuk email tersebut, lalu login
+dengan sandi baru dan segera ganti sandi di Profil.
+
+### D. Kolom OTP muncul / "Kode OTP salah"
+
+Akun superadmin/operator dengan 2FA/TOTP aktif menuntut kode dari aplikasi authenticator.
+Sandi bisa benar namun login tetap gagal bila OTP salah/kedaluwarsa (kode berganti tiap 30 detik).
+Bila authenticator hilang, minta Superadmin menonaktifkan 2FA akun tersebut lewat menu Pengguna,
+atau reset sandi (reset juga menutup konfigurasi lama yang bermasalah).
+
+### E. "Konfigurasi Supabase belum terisi — hubungi administrator." / "Layanan tidak dapat diakses saat ini."
+
+Pesan ini **versi baru muncul jujur** (sebelumnya disembunyikan). Artinya: konfigurasi kosong
+atau Supabase tidak terjangkau — ikuti bagian A di atas. Tidak ada yang salah dengan sandi Anda.
+
+---
+
+## 3. Ringkasan Perbaikan Kode dalam Paket Ini
+
+| Berkas | Perubahan |
+|---|---|
+| `js/sync.js` | `serverLogin()`: "Invalid login credentials" kini dipetakan jujur ke **WRONG_PASS** ("Email atau kata sandi salah."), bukan lagi "Email tidak terdaftar." (EMAIL_NOT_FOUND) yang memicu loop daftar-ulang 409 |
+| `js/views-public.js` | `doLogin()`: saat server tak terjangkau/konfigurasi kosong dan email tidak ada di cache lokal, **penyebab aslinya kini ditampilkan** (bukan pesan misleading dari fallback offline); pesan 409 diubah menjadi arahan yang memutus loop |
+| `index.html` | Komentar blok konfigurasi diberi peringatan tegas: config kosong = semua login pasti gagal |
+| `sw.js` | Cache service worker dinaikkan `sirek-v60-supabase` → `sirek-v61-supabase` agar perangkat yang memasang SW lama menarik versi baru |
+| `README.md` | Troubleshooting ditambah 2 gejala di atas |
+
+Tidak ada perubahan skema database, RPC, atau alur bisnis — murni lapisan pesan & fallback.
+
+---
+
+## 4. Checklist Uji Setelah Deploy
+
+- [ ] Isi `SIREK_CONFIG` di `index.html` → deploy → buka dengan Ctrl+F5.
+- [ ] Login staf dengan akun dari `06-users-awal.sql` → berhasil masuk dashboard.
+- [ ] Login dengan sandi salah sengaja → pesan kini "Email atau kata sandi salah." (bukan "Email tidak terdaftar").
+- [ ] Dengan config sengaja dikosongkan (uji di tab lain) → pesan kini "Konfigurasi Supabase belum terisi…" (jujur, bukan misleading).
+- [ ] Superadmin reset sandi satu akun → login dengan sandi baru berhasil; sesi lama perangkat lain terputus.
+- [ ] Cek log audit: percobaan gagal tercatat `LOGIN_GAGAL` dengan penyebab yang benar.
+
+---
+
+## 5. Catatan Keamanan
+
+- Peralihan ke Supabase Auth membuat sandi diverifikasi server (bcrypt di `auth.users`);
+  klien tidak pernah menyimpan/menghitung hash untuk keputusan login.
+- Pesan kegagalan disatukan ("Email atau kata sandi salah.") **sesuai praktik anti-enumerasi**
+  — sama seperti perilaku GoTrue sendiri — agar penyerang tidak dapat membedakan email
+  terdaftar vs tidak. Pesan lebih spesifik hanya untuk kondisi non-kredensial
+  (konfigurasi, konfirmasi email, 2FA, rate limit).
+- Sesi pelamar yang baru mendaftar langsung aktif tanpa verifikasi email (desain brief);
+  pertimbangkan mengaktifkan verifikasi email Supabase bila kebijakan instansi menuntut.

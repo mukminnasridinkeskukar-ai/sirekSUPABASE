@@ -252,7 +252,16 @@ function doLogin(e){
           var prof = DB.profiles[lu.id] || {};
           window.SirekSync.serverRegister({ id:lu.id, name:lu.name, email:email, phone:prof.phone || '', pass:pass, createdAt:lu.createdAt }).then(function(rr){
             if(rr && rr.ok){ finishLogin(lu, 'server'); toast('Selamat datang kembali, ' + lu.name.split(',')[0] + '.', 'ok'); }
-            else { toast((rr && rr.err) || 'Tidak dapat memverifikasi akun. Coba beberapa saat lagi.', 'err'); audit('unknown','LOGIN_GAGAL', email, 'Verifikasi akun gagal'); saveDB(); }
+            else {
+              /* v2.0.1 FIX: 409 = email sudah ada di server tetapi tidak cocok
+                 dengan sandi yang diketik. Pesan lama ("silakan masuk dengan
+                 akun tersebut") membuat pengguna berputar pada loop yang sama
+                 tanpa henti — sekarang diarahkan ke jalur perbaikan yang benar. */
+              var m409 = (rr && rr.status === 409)
+                ? 'Email sudah terdaftar di server, tetapi tidak cocok dengan kata sandi ini. Minta Superadmin mereset kata sandi Anda (menu Pengguna → Reset Kata Sandi).'
+                : ((rr && rr.err) || 'Tidak dapat memverifikasi akun. Coba beberapa saat lagi.');
+              toast(m409, 'err'); audit('unknown','LOGIN_GAGAL', email, (rr && rr.status === 409) ? 'Daftar-ulang ditolak: email sudah ada di server (409)' : 'Verifikasi akun gagal'); saveDB();
+            }
           });
           return;
         }
@@ -261,6 +270,15 @@ function doLogin(e){
         return;
       }
       if(r && r.err && !r.off){ toast(r.err, 'err'); audit('unknown','LOGIN_GAGAL', email, 'Percobaan login gagal'); saveDB(); return; }
+      /* v2.0.1 FIX: server tak terjangkau atau konfigurasi kosong (r.off)
+         → fallback cache lokal HANYA bila email memang ada di perangkat ini
+         (mode offline yang sah). Bila tidak, tampilkan penyebab ASLINYA —
+         tanpa ini semua kegagalan tampil sebagai "Email atau kata sandi
+         salah." padahal sandi benar (SIREK_CONFIG kosong / Supabase tidak
+         terjangkau dari jaringan pengguna). */
+      if(r && r.off && r.err && !DB.users.some(function(x){ return (x.email||'').toLowerCase() === email.toLowerCase(); })){
+        toast(r.err, 'err'); audit('unknown','LOGIN_GAGAL', email, 'Server tidak terjangkau / konfigurasi kosong: ' + r.err); saveDB(); return;
+      }
       localLogin(email, pass); /* offline → verifikasi cache lokal */
     });
     return;

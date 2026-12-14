@@ -16,7 +16,11 @@
    (05-views-penguji form bank + 03-views-pelamar render exam). */
 /* v1.7.8: cache dinaikkan (v33 → v34) — Upload CSV massal di Bank Soal
    (05-views-penguji tombol+modal, 08-boot dispatcher). */
-var CACHE = 'sirek-v60-supabase';
+/* v1.8.0: cache dinaikkan (v60 → v61) — perbaikan pesan kegagalan login:
+   mapping GoTrue "Invalid login credentials" → WRONG_PASS (bukan lagi
+   "Email tidak terdaftar."), fallback offline tidak lagi menyembunyikan
+   penyebab server, pesan 409 memutus loop daftar-ulang pelamar. */
+var CACHE = 'sirek-v61-supabase';
 var SHELL = [
   './',
   './index.html',

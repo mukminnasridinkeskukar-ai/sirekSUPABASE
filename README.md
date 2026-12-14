@@ -57,6 +57,7 @@ SIREK/
 ├── docs/
 │   ├── PANDUAN-KONFIGURASI-SUPABASE.md
 │   ├── PANDUAN-DEPLOY-GITHUB-PAGES.md     (tanpa CMD — lewat antarmuka web GitHub)
+│   ├── PANDUAN-MASALAH-LOGIN.md           (diagnosis "sandi gagal terus" + pohon diagnosis pesan)
 │   ├── DAFTAR-PENGUJIAN.md                (checklist per role + hasil uji)
 │   ├── LAPORAN-MIGRASI.md                 (audit, pemetaan, kendala & solusi)
 │   ├── PANDUAN-CUTOVER.md                 (15 langkah peralihan + larangan dual-write)
@@ -114,6 +115,8 @@ Multi-role (maks 3 per pengguna, ditetapkan Superadmin) dan guest (landing publi
 | "Berkas belum terunggah di penyimpanan" | Baris legacy tanpa fisik / migrasi dokumen belum dijalankan | Jalankan ulang alat migrasi + verifikasi |
 | Halaman 404 saat refresh | Pages memakai routing hash | Pastikan `index.html` di root dan `.nojekyll` ada (sudah disertakan) |
 | Error CORS "more-private address space `local`" — CSS/manifest diblokir Chrome | Halaman dibuka lewat **http://** dari jaringan lokal (fitur Chrome *Private Network Access*) | Akses via **https://** + aktifkan *Enforce HTTPS* di GitHub Pages — panduan: [docs/PANDUAN-PERBAIKAN-CORS-PNA.md](docs/PANDUAN-PERBAIKAN-CORS-PNA.md) |
+| "Email atau kata sandi salah." terus-menerus walau sandi yakin benar | `window.SIREK_CONFIG` di index.html masih kosong (aplikasi jatuh ke cache lokal) atau Supabase tidak terjangkau (project pause / jaringan kantor memblokir `*.supabase.co`) | Isi URL + Anon Key di `index.html`; pastikan project Supabase aktif — panduan: [docs/PANDUAN-MASALAH-LOGIN.md](docs/PANDUAN-MASALAH-LOGIN.md) |
+| Pesan berputar "Email sudah terdaftar — silakan masuk" saat login | Akun memang ada di server tetapi sandi tidak cocok (akun migrasi Neon / sandi berbeda) | Minta Superadmin mereset sandi (menu Pengguna → Reset Kata Sandi) atau pakai sandi awal dari `sandi-awal-akun-RAHASIA.json` hasil alat migrasi |
 
 ---
 

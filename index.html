@@ -35,6 +35,10 @@
      Service Role Key TIDAK PERNAH ditempatkan di frontend.
      Bila file ini dibuka tanpa konfigurasi, aplikasi menampilkan kartu
      konfigurasi yang jelas di halaman publik (tidak crash).
+     PENTING: Selama supabaseUrl & supabaseAnonKey masih KOSONG, setiap
+     LOGIN PASTI GAGAL ("Email atau kata sandi salah." / "Email tidak
+     terdaftar.") karena aplikasi jatuh ke mode offline dengan cache
+     lokal yang kosong. Isi kedua nilai SEBELUM aplikasi dipakai.
      ================================================================== -->
 <script>
 window.SIREK_CONFIG = {

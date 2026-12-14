@@ -1334,7 +1334,13 @@ function serverLogin(email, pass, otp){
     return sb.auth.signInWithPassword({ email: email, password: pass }).then(function (res) {
       if (res.error) {
         var m = errMsg(res.error).toLowerCase();
-        if (m.indexOf('invalid login credentials') >= 0) return { ok: false, status: 401, err: 'Email tidak terdaftar.', code: 'EMAIL_NOT_FOUND' };
+        /* v2.0.1 FIX: GoTrue mengembalikan SATU pesan yang sama ("Invalid login
+           credentials") untuk email tak dikenal maupun sandi salah — tidak
+           mungkin dibedakan dari sisi klien. Sebelumnya keliru dipetakan ke
+           "Email tidak terdaftar." (EMAIL_NOT_FOUND), yang memicu jalur
+           daftar-ulang pelamar → 409 → loop "Email sudah terdaftar" tanpa
+           henti. Sekarang: pesan jujur + kode WRONG_PASS. */
+        if (m.indexOf('invalid login credentials') >= 0) return { ok: false, status: 401, err: 'Email atau kata sandi salah.', code: 'WRONG_PASS' };
         if (m.indexOf('email not confirmed') >= 0) return { ok: false, status: 403, err: 'Email belum dikonfirmasi. Hubungi Superadmin bila Anda baru saja dibuatkan akun staf.' };
         if (m.indexOf('too many') >= 0 || res.error.status === 429) return { ok: false, status: 429, err: 'Terlalu banyak percobaan — coba lagi sebentar.' };
         return { ok: false, status: res.error.status || 401, err: 'Email atau kata sandi salah.', code: 'WRONG_PASS' };
