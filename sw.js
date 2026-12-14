@@ -27,7 +27,11 @@
    → fetchAppUser() gagal → aplikasi sign-out → toast "Email tidak terdaftar."
    padahal kata sandi benar (dan seluruh data pull juga 401). Sekarang
    permintaan lintas-origin TIDAK diproses sama sekali — lewat apa adanya. */
-var CACHE = 'sirek-v62-supabase';
+/* v2.0.4: cache dinaikkan (v62 → v63) — pull berpaginasi (PostgREST memotong
+   1000 baris/request): data pengguna/lamaran/audit dkk. kini termuat UTUH
+   sesuai jumlah di Supabase; daftar Pengguna berpaginasi di sisi tampilan;
+   Status Sistem menampilkan server vs salinan lokal. */
+var CACHE = 'sirek-v63-supabase';
 var SHELL = [
   './',
   './index.html',

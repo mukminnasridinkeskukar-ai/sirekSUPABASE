@@ -957,6 +957,56 @@ function pushQuestionsRow(q){
 
 /* ================= PULL ================= */
 var pullChain = Promise.resolve();
+/* v2.0.4 PULL PAGINASI — sumber batas "1000" ============================
+   PostgREST (Supabase) memotong hasil setiap SELECT pada db-max-rows
+   (default 1000 baris). Selama ini pull memakai select('*') polos, sehingga
+   tabel besar (users/users_view, lamaran, files, audit, notifs, dst.)
+   DIAM-DIAM TERPOTONG di 1000 baris — data tidak lengkap tanpa pesan
+   kesalahan apa pun. Sekarang seluruh pull memakai halaman .range()
+   (Range header) sampai habis. Guard anti-loop: maksimal PULL_MAX_PAGES
+   halaman. */
+var PULL_PAGE = 1000;
+var PULL_MAX_PAGES = 500; /* 500 × 1000 = 500.000 baris — batas pengaman */
+function qAll(table, sel){
+  var selQ = sel || '*';
+  function loop(start, acc){
+    return sb.from(table).select(selQ).range(start, start + PULL_PAGE - 1).then(function (r) {
+      if (r.error) throw r.error;
+      var rows = r.data || [];
+      acc = acc.concat(rows);
+      if (rows.length < PULL_PAGE || acc.length >= PULL_PAGE * PULL_MAX_PAGES) return acc;
+      return loop(start + PULL_PAGE, acc);
+    });
+  }
+  return loop(0, []);
+}
+/* Bank soal superadmin via RPC setof json — PostgREST juga menerapkan
+   db-max-rows pada hasil fungsi. sirek_bank_soal (patch
+   supabase/12-paginasi-bank-soal.sql) kini menerima p_limit/p_off agar
+   >1000 soal ikut termuat. Bila RPC lama (tanpa parameter) masih terpasang,
+   fallback sekali ke pemanggilan tanpa parameter + peringatan jelas. */
+function fetchBankSoal(){
+  function loop(off, acc){
+    return sb.rpc('sirek_bank_soal', { p_limit: PULL_PAGE, p_off: off }).then(function (r) {
+      if (r.error) {
+        if (off === 0 && /PGRST202|Could not find the function|signature/i.test(errMsg(r.error))) {
+          return sb.rpc('sirek_bank_soal').then(function (r2) {
+            if (r2.error) throw r2.error;
+            ST.lastError = 'Bank soal: RPC belum mendukung paginasi — jalankan supabase/12-paginasi-bank-soal.sql di SQL Editor agar bank soal di atas 1000 soal ikut termuat utuh.';
+            return r2.data || [];
+          });
+        }
+        throw r.error;
+      }
+      var rows = r.data || [];
+      acc = acc.concat(rows);
+      if (rows.length < PULL_PAGE) return acc;
+      return loop(off + PULL_PAGE, acc);
+    });
+  }
+  return loop(0, []);
+}
+
 function pullNow(opts){
   if (!enabled()) return Promise.resolve(false);
   if (pullBusy) return pullChain.then(function () { return pullNow(opts); });
@@ -975,16 +1025,21 @@ function pullNow(opts){
       else if (t === 'counters') p = q('counters').then(function (r) { if (r.error) throw r.error; remote[t] = r.data || []; });
       else if (t === 'questions') {
         if (isSuper()) {
-          p = sb.rpc('sirek_bank_soal').then(function (r) { if (r.error) throw r.error; remote[t] = r.data || []; });
+          /* v2.0.4: RPC berpaginasi (p_limit/p_off) — bank soal >1000 soal
+             tidak lagi terpotong; fallback otomatis ke RPC lama bila patch
+             SQL belum dijalankan. */
+          p = fetchBankSoal().then(function (rows) { remote[t] = rows || []; });
         } else {
           /* pelamar: kolom yang di-grant saja (tanpa answer — parity
              rewriteQuestionsPull); RLS membatasi baris. */
-          p = sb.from('questions').select('id,lowongan_id,prof_kode,tingkat,text,options,created_at,nonaktif')
-            .then(function (r) { if (r.error) throw r.error; remote[t] = r.data || []; });
+          p = qAll('questions', 'id,lowongan_id,prof_kode,tingkat,text,options,created_at,nonaktif')
+            .then(function (rows) { remote[t] = rows || []; });
         }
       } else {
         var src = TABLES[t].pullFrom || t;
-        p = q(src).then(function (r) { if (r.error) throw r.error; remote[t] = r.data || []; });
+        /* v2.0.4: qAll — pull utuh berpaginasi (bukan select polos yang
+           terpotong 1000 baris oleh PostgREST). */
+        p = qAll(src).then(function (rows) { remote[t] = rows || []; });
       }
       return p.catch(function (e) {
         /* tabel belum ada/policy belum terpasang → perlakukan kosong agar
@@ -1968,18 +2023,17 @@ function apiDocAudit(u){
   return docMonScan();
 }
 function docMonScan(){
+  /* v2.0.4: qAll — monitor dokumen juga harus memeriksa SELURUH baris
+     files/files_recycle/templates (sebelumnya terpotong 1000 oleh PostgREST). */
   return Promise.all([
-    sb.from('files').select('*'),
-    sb.from('files_recycle').select('*'),
-    sb.from('templates').select('*'),
+    qAll('files'),
+    qAll('files_recycle'),
+    qAll('templates'),
     storageMapOf(BUCKETS.dokumen, ['pelamar/']),
     storageMapOf(BUCKETS.template, ['templates/']),
     storageMapOf(BUCKETS.arsip, ['recycle/'])
   ]).then(function (rs) {
-    if (rs[0].error) throw rs[0].error;
-    if (rs[1].error) throw rs[1].error;
-    if (rs[2].error) throw rs[2].error;
-    var files = rs[0].data || [], recycle = rs[1].data || [], tpls = rs[2].data || [];
+    var files = rs[0] || [], recycle = rs[1] || [], tpls = rs[2] || [];
     var objMap = rs[3], tplMap = rs[4], arcMap = rs[5];
     var items = [];
     var summary = { total: files.length, normal: 0, perluPeriksa: 0, fileTidakAda: 0, gagalDiakses: 0, metadataBermasalah: 0, dapatDipulihkan: 0 };
@@ -2121,9 +2175,9 @@ function docMonUnlock(uid2v){
   });
 }
 function docMonVerify(){
-  return sb.from('files').select('*').then(function (r) {
-    if (r.error) throw r.error;
-    var rows = (r.data || []).filter(function (f) { return f.storage_path; });
+  /* v2.0.4: qAll — verifikasi checksum mencakup SELURUH berkas (>1000). */
+  return qAll('files').then(function (allRows) {
+    var rows = (allRows || []).filter(function (f) { return f.storage_path; });
     var checked = 0, backfilled = 0, available = 0, corrupted = 0, missing = rows.filter(function (f) { return !f.storage_path; }).length, mismatches = [];
     var chain = Promise.resolve();
     rows.forEach(function (f) {

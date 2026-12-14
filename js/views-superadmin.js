@@ -82,6 +82,16 @@ function usersView(){
   });
   var STAFF = ['operator', 'penguji', 'wawancara'];
   var staffCount = DB.users.filter(function(u){ return userRoles(u).some(function(r){ return STAFF.indexOf(r) !== -1; }); }).length;
+  /* v2.0.4 KINERJA: jumlah lamaran dihitung sekali per render (peta O(n+m)).
+     Sebelumnya DB.lamaran.filter() dipanggil untuk TIAP baris pengguna
+     (O(n×m)) — terasa berat ketika akun pelamar bertambah ribuan. */
+  var lamByUid = {};
+  (DB.lamaran || []).forEach(function (l) { lamByUid[l.pelamarId] = (lamByUid[l.pelamarId] || 0) + 1; });
+  /* v2.0.4: daftar pengguna kini berpaginasi di sisi tampilan (pageSlice) —
+     SELURUH pengguna tetap termuat di data lokal (tidak dibatasi), yang
+     dibatasi hanya baris yang dirender per halaman agar UI tetap responsif
+     pada ribuan akun. */
+  var pg = pageSlice(rows, 'us-list');
   var html = pageHead('Pengguna & Role — Manajemen Akses', 'Kelola akun seluruh pengguna sistem: role (maksimal 3) dan <b>kewenangan unit/penempatan</b> untuk Operator Berkas, Tim Penguji, dan Tim Wawancara. Perubahan kewenangan berlaku langsung pada akses berikutnya (tanpa sesi lama).') +
     '<div class="between wrap mb-16"><span class="small muted">' + DB.users.length + ' akun terdaftar · ' + staffCount + ' akun petugas (Operator/Penguji/Wawancara)</span>' +
     '<button class="btn btn-pri" data-action="user-add">' + I('userplus') + ' Tambah Pengguna</button></div>' +
@@ -94,8 +104,8 @@ function usersView(){
     '<button class="btn btn-ghost" data-action="us-reset" title="Bersihkan filter">' + I('x') + ' Reset</button>' +
     '</div></div></div>' +
     '<div class="card"><div class="table-wrap"><table class="tbl"><thead><tr><th>Nama</th><th>Email</th><th>Role/Jabatan (maks 3)</th><th>Unit/Penempatan Kewenangan</th><th>Status</th><th>Lamaran</th><th>Terdaftar</th><th>Aksi Akses</th><th></th></tr></thead><tbody>' +
-    (rows.length ? rows.map(function(u){
-      var lamCount = DB.lamaran.filter(function(l){ return l.pelamarId === u.id; }).length;
+    (rows.length ? pg.slice.map(function(u){
+      var lamCount = lamByUid[u.id] || 0;
       /* v1.9.0 UBAC: pakai roles MENTAH (bukan userRoles yang meng-expand
          superadmin) — akun dengan superadmin = akses penuh semua unit,
          tidak dikelola lewat penetapan unit; manajemen unit hanya untuk
@@ -120,7 +130,7 @@ function usersView(){
         '<button class="btn btn-out btn-sm" data-action="user-edit" data-id="' + u.id + '">' + I('edit') + '</button>' +
         '<button class="btn btn-out-dan btn-sm" data-action="user-del" data-id="' + u.id + '">' + I('trash') + '</button></div></td></tr>';
     }).join('') : '<tr><td colspan="9">' + emptyState('search', 'Tidak ada pengguna', 'Tidak ada akun yang cocok dengan pencarian/filter.', '') + '</td></tr>') +
-    '</tbody></table></div></div>';
+    '</tbody></table></div>' + pagerBar(pg, 'us-list', 'pengguna') + "<div class='card-b small muted'>" + rows.length + ' dari ' + DB.users.length + " pengguna ditampilkan.</div></div>";
   return html;
 }
 /* ==================================================================
@@ -974,7 +984,7 @@ function dbCardHtml(){
   var badgeCls = st.status === 'ok' ? 'b-ok' : okServer ? 'b-info' : 'b-warn';
   var rows = [];
   rows.push(['Status sistem', okServer ? 'Terhubung & berfungsi' : (db && db.configured ? 'Gangguan koneksi' : 'Belum dikonfigurasi')]);
-  if(db && db.users !== null && db.users !== undefined) rows.push(['Jumlah pengguna terdaftar', String(db.users)]);
+  if(db && db.users !== null && db.users !== undefined){ rows.push(['Pengguna terdaftar di server', String(db.users)]); var nLok = (DB.users || []).length; rows.push(['Salinan lokal perangkat ini', String(nLok) + (nLok < db.users ? ' — belum lengkap, akan melengkapi saat sinkronisasi' : ' (lengkap)')]); }
   rows.push(['Sinkronisasi terakhir', st.lastSync ? new Date(st.lastSync).toLocaleTimeString('id-ID') : '—']);
   rows.push(['Perubahan menunggu simpan', String(st.pending || 0)]);
   /* Jangan tampilkan detail teknis kesalahan ke layar — hanya indikasi ada/gangguan.

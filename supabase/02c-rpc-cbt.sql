@@ -9,7 +9,12 @@
 -- ============================================================
 
 -- ---------- Bank soal (superadmin) ----------
-create or replace function sirek_bank_soal() returns setof json as $fn$
+-- v2.0.4 PAGINASI: PostgREST (Supabase) memotong hasil SETOF function pada
+-- db-max-rows (default 1000). Dengan p_limit/p_off (nilai default NULL =
+-- perilaku lama, tanpa batas), klien dapat menarik bank soal per halaman
+-- sehingga >1000 soal ikut termuat utuh. Kompatibel mundur — pemanggilan
+-- lama tanpa parameter tetap berfungsi persis seperti sebelumnya.
+create or replace function sirek_bank_soal(p_limit int default null, p_off int default null) returns setof json as $fn$
 begin
   -- Bank Soal eksklusif Superadmin (kunci jawaban tidak boleh keluar)
   if not sirek_is_superadmin() then
@@ -19,7 +24,8 @@ begin
     'id', q.id, 'lowongan_id', q.lowongan_id, 'prof_kode', q.prof_kode,
     'tingkat', q.tingkat, 'text', q.text, 'options', q.options,
     'answer', q.answer, 'nonaktif', q.nonaktif, 'created_at', q.created_at)
-  from questions q order by q.created_at desc;
+  from questions q order by q.created_at desc
+  limit p_limit offset p_off;
 end
 $fn$ language plpgsql security definer stable set search_path = public, extensions;
 

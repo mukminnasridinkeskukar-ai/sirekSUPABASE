@@ -118,6 +118,7 @@ Multi-role (maks 3 per pengguna, ditetapkan Superadmin) dan guest (landing publi
 | Error CORS "more-private address space `local`" — CSS/manifest diblokir Chrome | Halaman dibuka lewat **http://** dari jaringan lokal (fitur Chrome *Private Network Access*) | Akses via **https://** + aktifkan *Enforce HTTPS* di GitHub Pages — panduan: [docs/PANDUAN-PERBAIKAN-CORS-PNA.md](docs/PANDUAN-PERBAIKAN-CORS-PNA.md) |
 | "Email atau kata sandi salah." terus-menerus walau sandi yakin benar | `window.SIREK_CONFIG` di index.html masih kosong (aplikasi jatuh ke cache lokal) atau Supabase tidak terjangkau (project pause / jaringan kantor memblokir `*.supabase.co`) | Isi URL + Anon Key di `index.html`; pastikan project Supabase aktif — panduan: [docs/PANDUAN-MASALAH-LOGIN.md](docs/PANDUAN-MASALAH-LOGIN.md) |
 | Pesan berputar "Email sudah terdaftar — silakan masuk" saat login | Akun memang ada di server tetapi sandi tidak cocok (akun migrasi Neon / sandi berbeda) | Minta Superadmin mereset sandi (menu Pengguna → Reset Kata Sandi) atau pakai sandi awal dari `sandi-awal-akun-RAHASIA.json` hasil alat migrasi |
+| Data berhenti di 1000 baris (pengguna/pelamar/soal tidak tampil semua) | **v2.0.3 ke bawah:** PostgREST memotong tiap response pada 1000 baris; pull belum berpaginasi | Perbarui `js/sync.js` + `sw.js` ke v2.0.4 (pull berpaginasi otomatis); untuk Bank Soal >1000 jalankan `supabase/12-paginasi-bank-soal.sql` — panduan: [docs/PANDUAN-DATA-LENGKAP.md](docs/PANDUAN-DATA-LENGKAP.md) |
 
 ---
 

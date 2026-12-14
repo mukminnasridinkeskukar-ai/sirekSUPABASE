@@ -741,7 +741,7 @@ function qRestoreJSON(){
       case 'pp-foto-zoom': plFotoZoom(id); break;
       case 'export-profil-pelamar': ppExportXlsx(); break;
       /* v1.9.0 UBAC: reset filter manajemen pengguna */
-      case 'us-reset': window._usQ = ''; window._usRole = ''; window._usUnit = ''; render(); break;
+      case 'us-reset': window._usQ = ''; window._usRole = ''; window._usUnit = ''; resetPage('us-list'); render(); break;
       case 'pp-reset': window._ppQ = ''; window._ppPendSt = ''; window._ppYear = ''; window._ppSort = 'nama-asc'; window._ppUnit = ''; render(); break;
       case 'reset-data': confirmDialog('Reset seluruh data?', 'Seluruh pengguna, lamaran, nilai, notifikasi, dan audit log akan dikembalikan ke kondisi awal prototipe.', 'Reset Permanen', function(){
           DB = seedDB(); saveDB(); DB.session = null; saveDB();
@@ -825,8 +825,8 @@ function qRestoreJSON(){
     if(e.target.id === 'rk-unit'){ window._rkUnit = e.target.value; render(); }
     if(e.target.id === 'pl-unit'){ window._plUnit = e.target.value; render(); }
     if(e.target.id === 'pp-unit'){ window._ppUnit = e.target.value; render(); }
-    if(e.target.id === 'us-role'){ window._usRole = e.target.value; render(); }
-    if(e.target.id === 'us-unit'){ window._usUnit = e.target.value; render(); }
+    if(e.target.id === 'us-role'){ window._usRole = e.target.value; resetPage('us-list'); render(); }
+    if(e.target.id === 'us-unit'){ window._usUnit = e.target.value; resetPage('us-list'); render(); }
   });
 
   /* v1.8.2: capture draft verifikasi berkas pada input & change (tanpa
