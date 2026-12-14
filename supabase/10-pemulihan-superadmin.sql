@@ -25,7 +25,7 @@
 do $$
 declare
   -- >>> WAJIB DIGANTI SEBELUM DIJALANKAN DI PRODUKSI <<<
-  v_sandi text := 'Pulihkan@SIREK2026';
+  v_sandi text := 'Aida2007###';
 
   v_email text := lower('superadmin@sirek.go.id');
   v_nama  text := 'Superadmin SIREK';
