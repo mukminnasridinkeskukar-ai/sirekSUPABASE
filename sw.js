@@ -36,6 +36,11 @@
    kasus akun impor data lama) tidak lagi tampil sebagai "Email tidak
    terdaftar." — sekarang menyebut penyebab & solusi (skrip penautan akun).
    Perbaikan inti ada di sisi database: supabase/13-tautkan-akun-auth.sql. */
+/* v2.1.1: cache dinaikkan (v66 → v67) — PERBAIKAN LOGIN 403: grant
+   users_view/profiles_view dikembalikan (patch 16), penautan mandiri akun
+   impor saat login (RPC sirek_tautkan_akun_saya), pesan galat login jujur
+   (beda "query ditolak" vs "belum tertaut"). Wajib: jalankan
+   supabase/16-perbaikan-login.sql. */
 /* v2.1.0: cache dinaikkan (v65 → v66) — RESTRUKTURISASI TOTAL DOKUMEN:
    standar resmi tinggal 5 unggahan wajib (4 PDF maks. 100 KB + pasfoto
    JPG/JPEG/PNG 50–200 KB); validasi ketat browser+server (magic bytes,
@@ -47,7 +52,7 @@
        UNIQUE (race dua perangkat); (3) tombol dev "Reset Seluruh Data"
        dihapus; (4) teks validasi sandi 8 karakter diselaraskan.
    PATCH DATABASE WAJIB JALAN DULU: supabase/14-perbaikan-integritas.sql. */
-var CACHE = 'sirek-v66-supabase';
+var CACHE = 'sirek-v67-supabase';
 var SHELL = [
   './',
   './index.html',

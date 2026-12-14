@@ -65,6 +65,15 @@ grant select on files_recycle, questions_backup, backup_log,
 grant insert on document_access_logs to authenticated;
 grant select on lowongan, settings, counters to anon;
 
+-- v2.1.1 FIX (insiden login 403, 15 Des 2026): bentuk "revoke all on all
+-- tables in schema public" di atas JUGA mencabut privilege pada VIEW.
+-- Tanpa grant ulang di bawah ini, fetchAppUser() mendapat 403 permission
+-- denied pada users_view dan SEMUA login gagal setelah kata sandi benar.
+-- Selaras 03-rls-policies.sql §2 — database yang sudah terlanjur terkena
+-- cukup menjalankan patch 16 (idempotent).
+grant select on users_view to authenticated;
+grant select on profiles_view to authenticated;
+
 -- Keanggotaan kolom (identik 03 v2.0.6 — dipertahankan ulang agar idempotent)
 revoke select on questions from authenticated;
 grant select (id, lowongan_id, prof_kode, tingkat, text, options, created_at, nonaktif) on questions to authenticated;

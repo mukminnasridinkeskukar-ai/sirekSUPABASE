@@ -144,6 +144,11 @@ function loadAuth(){
 function fetchAppUser(){
   if (!AUTH.authUid) { AUTH.appUser = null; AUTH.role = 'guest'; AUTH.roles = []; return Promise.resolve(false); }
   return sb.from('users_view').select('*').eq('auth_uid', AUTH.authUid).maybeSingle().then(function (r) {
+    /* v2.1.1: pembedaan JUJUR antara (a) query GAGAL (galat server: permission
+       denied/403, limit, dsb.) dan (b) query BERHASIL tetapi baris tidak ada
+       (akun memang belum tertaut). Keduanya punya penanganan dan pesan berbeda
+       pada serverLogin — jangan digabung lagi. */
+    AUTH.userLookupErr = r.error ? { message: r.error.message || String(r.error), code: r.error.code || null } : null;
     if (r.error || !r.data) { AUTH.appUser = null; AUTH.role = 'guest'; AUTH.roles = []; return false; }
     var u = fromUserRow(r.data);
     AUTH.appUser = u;
@@ -1460,18 +1465,59 @@ function serverLogin(email, pass, otp){
       AUTH.session = sess; AUTH.authUid = sess.user.id;
       AUTH.exp = (sess.expires_at ? sess.expires_at * 1000 : Date.now() + 3600e3);
       return fetchAppUser().then(function (found) {
-        if (!found || !AUTH.appUser) {
+        /* v2.1.1: pemeriksaan pengguna dipecah menjadi rantai dua tahap.
+           Tahap 1 (blok ini) hanya menyelesaikan kendala akses/penautan dan
+           mengembalikan null (lanjut) ATAU objek respons gagal (berhenti).
+           Tahap 2 (.then berikutnya) menjalankan alur login utama sehingga
+           keberhasilan penautan mandiri benar-benar MELANJUTKAN login —
+           tidak berhenti di tengah rantai seperti versi pertama. */
+        if (found && AUTH.appUser) return null;
+        /* Bedakan TIGA kondisi — jangan menyalahkan "auth_uid kosong"
+           untuk galat server yang berbeda:
+           (1) QUERY DITOLAK (permission denied/403, dll.) — insiden nyata
+               15 Des 2026: grant users_view tercabut patch 14 → SEMUA login
+               gagal 403. Pesan jujur + arahkan patch 16.
+           (2) Baris memang belum tertaut → coba PENAUTAN MANDIRI yang aman
+               (RPC sirek_tautkan_akun_saya: email cocok, tunggal, non-
+               superadmin, auth_uid masih NULL) — bila berhasil, lanjut login
+               TANPA menutup sesi.
+           (3) Penautan mandiri tidak memungkinkan → signOut + pesan jujur
+               (skrip 13 oleh panitia). */
+        var lookErr = AUTH.userLookupErr;
+        if (lookErr) {
+          var denied = (lookErr.code === '42501') || /permission denied/i.test(lookErr.message || '') || /40[13]/.test(String(lookErr.status || ''));
+          var msgErr = denied
+            ? 'Login terhenti: server menolak akses data pengguna (403 Permission denied pada users_view). Penyebab: grant view belum dipulihkan — Superadmin perlu menjalankan supabase/16-perbaikan-login.sql (idempotent, ±2 detik).'
+            : 'Login terhenti: server gagal membaca data pengguna. Pesan teknis: ' + (lookErr.message || 'tidak diketahui') + '.';
           return sb.auth.signOut().then(function () {
             AUTH.authUid = null; AUTH.appUser = null;
-            /* v2.0.5 FIX: pesan lama "Akun tidak terdaftar pada database
-               aplikasi" MENYESATKAN — kasus nyata (impor data lama): akun
-               TERDAFTAR di tabel users tetapi auth_uid-nya NULL (belum
-               tertaut dengan Supabase Auth), sehingga pencarian berdasar
-               auth_uid tidak menemukan baris. Pesan baru menyebut penyebab
-               dan solusinya. */
-            return { ok: false, status: 404, err: 'Sesi autentikasi terbuka, tetapi akun belum tertaut dengan data pengguna SIREK (auth_uid kosong — akun berasal dari impor data lama). Hubungi Superadmin agar skrip penautan akun dijalankan (supabase/13-tautkan-akun-auth.sql).', code: 'EMAIL_NOT_FOUND' };
+            return { ok: false, status: denied ? 403 : 500, err: msgErr, code: 'LOOKUP_DENIED' };
           });
         }
+        return sb.rpc('sirek_tautkan_akun_saya').then(function (tl) {
+          if (tl.data === true) {
+            /* penautan berhasil — baris users kini memuat auth_uid pemanggil */
+            return fetchAppUser().then(function (found2) {
+              if (found2 && AUTH.appUser) return null; /* lanjut ke tahap 2 */
+              return sb.auth.signOut().then(function () {
+                AUTH.authUid = null; AUTH.appUser = null;
+                return { ok: false, status: 404, err: 'Penautan mandiri sempat dilakukan tetapi data pengguna masih belum terbaca — coba login lagi; bila tetap gagal hubungi Superadmin.', code: 'EMAIL_NOT_FOUND' };
+              });
+            });
+          }
+          return sb.auth.signOut().then(function () {
+            AUTH.authUid = null; AUTH.appUser = null;
+            return { ok: false, status: 404, err: 'Sesi autentikasi terbuka, tetapi akun belum tertaut dengan data pengguna SIREK. Bila akun ini dari impor data lama: akun dengan email yang sama kini dapat menautkan sendiri saat login (pastikan Superadmin sudah menjalankan supabase/16-perbaikan-login.sql), atau hubungi Superadmin untuk penautan massal (supabase/13-tautkan-akun-auth.sql). Belum punya akun? Gunakan pendaftaran pelamar.', code: 'EMAIL_NOT_FOUND' };
+          });
+        }).catch(function () {
+          /* RPC tidak tersedia (patch 16 belum dijalankan) → signOut + pesan jujur */
+          return sb.auth.signOut().then(function () {
+            AUTH.authUid = null; AUTH.appUser = null;
+            return { ok: false, status: 404, err: 'Sesi autentikasi terbuka, tetapi akun belum tertaut dengan data pengguna SIREK (auth_uid kosong — akun berasal dari impor data lama). Hubungi Superadmin agar menjalankan supabase/16-perbaikan-login.sql (perbaikan akses + penautan mandiri) atau supabase/13-tautkan-akun-auth.sql (penautan massal).', code: 'EMAIL_NOT_FOUND' };
+          });
+        });
+      }).then(function (stop) {
+        if (stop) return stop;
         var u = AUTH.appUser;
         if (!u.active) {
           return sb.auth.signOut().then(function () {
