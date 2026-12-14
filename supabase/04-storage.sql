@@ -14,9 +14,17 @@
 --                      recycle/<files.id>/<nama>                  — recycle-bin fisik
 -- ============================================================
 
+-- v2.1.0 STANDAR DOKUMEN: bucket privat dengan penegakan server-side Storage —
+-- ukuran maksimum 204800 byte (200 KB, ambang tertinggi standar; PDF wajib
+-- ≤ 100 KB dan pasfoto 50–200 KB divalidasi lebih ketat oleh trigger
+-- sirek_guard_files_write pada tabel files — patch 15), MIME terbatas
+-- PDF/JPEG/PNG. Isi di luar ini ditolak Storage sebelum tersentuh aplikasi.
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
-values ('dokumen-pelamar', 'dokumen-pelamar', false, null, null)
-on conflict (id) do nothing;
+values ('dokumen-pelamar', 'dokumen-pelamar', false, 204800,
+        array['application/pdf','image/jpeg','image/png'])
+on conflict (id) do update
+  set file_size_limit = excluded.file_size_limit,
+      allowed_mime_types = excluded.allowed_mime_types;
 
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('template-dokumen', 'template-dokumen', false, null, null)

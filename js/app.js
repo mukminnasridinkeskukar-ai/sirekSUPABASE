@@ -350,30 +350,52 @@ function roleChipsHTML(u){
         (r === cur ? ' aria-pressed="true"' : ' aria-pressed="false"') + '>' + I(ROLES[r].icon) + roleLabel(r) + '</button>';
     }).join('') + '</div>';
 }
+/* ============================================================
+   v2.1.0 RESTRUKTURISASI TOTAL DOKUMEN (14 Des 2026)
+   SATU-SATUNYA standar dokumen pelamar: TEPAT 5 jenis unggahan wajib.
+   Empat dokumen pertama = PDF maksimal 100 KB; pasfoto = JPG/JPEG/PNG
+   50–200 KB (latar biru, 4x6 cm). Dokumen gabungan WAJIB sudah disatukan
+   menjadi satu file PDF sebelum diunggah — tidak ada lagi slot terpisah
+   untuk KTP/NPWP/KK/ijazah/transkrip/STR/CV/sertifikat/pengalaman kerja.
+   kind: 'pdf' | 'img' — menentukan validasi ekstensi/MIME/magic bytes.
+   ---------------------------------------------------------------
+   Data historis (jenis lama: ktp, kk, npwp, tabungan, ijazah, transkrip,
+   cv, skck, sksehat, sp, foto, str, sertifikat, skpengalaman, pkd-sedia,
+   pkd-kontrak, suratlamaran) TETAP tersimpan sebagai arsip di database
+   dan Storage — tidak dihapus; tampil read-only pada bagian "Arsip".
+   ============================================================ */
+var DOC_PDF_MAX  = 100 * 1024;   /* PDF dokumen: maksimal 100 KB (inklusif) */
+var DOC_FOTO_MIN = 50  * 1024;   /* pasfoto: minimal 50 KB */
+var DOC_FOTO_MAX = 200 * 1024;   /* pasfoto: maksimal 200 KB (inklusif) */
 var DOC_TYPES = [
-  {key:'suratlamaran', label:'Surat Lamaran Kerja — ditulis tangan menggunakan tinta hitam pada kertas folio bergaris, ditujukan kepada pimpinan instansi atau unit kerja yang membuka rekrutmen, bermaterai Rp10.000, serta ditandatangani oleh pelamar', req:true},
-  {key:'ktp',      label:'KTP / Kartu Identitas', req:true},
-  {key:'kk',       label:'Kartu Keluarga', req:true},
-  {key:'npwp',     label:'NPWP — Kartu Nomor Pokok Wajib Pajak', req:true},
-  {key:'tabungan', label:'Fotokopi Buku Tabungan Bankaltimtara', req:true},
-  {key:'ijazah',   label:'Ijazah Terakhir', req:true},
-  {key:'transkrip',label:'Transkrip Nilai', req:true},
-  {key:'cv',       label:'CV / Riwayat Hidup', req:true},
-  {key:'skck',     label:'SKCK (berlaku 6 bulan)', req:true},
-  {key:'sksehat',  label:'Surat Keterangan Sehat dari Dokter Pemerintah (berlaku 3 bulan)', req:true},
-  /* v1.8.1: tpl:true — template resmi unggahan panitia (urutan tampil di
-     menu Dokumen: paling bawah, lihat TPL_ORDER di 03-views-pelamar). */
-  {key:'sp',       label:'Surat Pernyataan Keaslian Dokumen & Bersedia Ditempatkan', req:true, tpl:true},
-  {key:'foto',     label:'Pas Foto 3x4 Latar Biru', req:true},
-  {key:'str',      label:'STR (Surat Tanda Registrasi) aktif', req:false, nakes:true},
-  {key:'sertifikat',label:'Sertifikat Kompetensi / Pelatihan (jika ada)', req:false},
-  {key:'skpengalaman',label:'Surat Keterangan Pengalaman Kerja (jika ada)', req:false},
-  /* pkd:true → wajib hanya utk jalur Penugasan Khusus Daerah; tpl:true → template diunggah superadmin, diunduh pelamar */
-  {key:'pkd-sedia',   label:'Surat Pernyataan Kesediaan mengikuti program penugasan khusus di Kabupaten Kutai Kartanegara', req:false, pkd:true, tpl:true},
-  {key:'pkd-kontrak', label:'Surat Keterangan tidak sedang terikat kontrak kerja dengan instansi pemerintah atau swasta lain', req:false, pkd:true, tpl:true}
-  /* v1.8.1: template ketiga = dokumen 'sp' (Surat Pernyataan Keaslian Dokumen
-     & Bersedia Ditempatkan) di atas — tpl:true di entri sp. */
+  { key: 'surat_lamaran', label: 'Surat Lamaran', kind: 'pdf', req: true,
+    isi: 'Satu file untuk satu surat lamaran' },
+  { key: 'identitas_ktp_npwp_kk', label: 'KTP, NPWP, dan Kartu Keluarga', kind: 'pdf', req: true,
+    isi: 'Digabung satu file PDF — urutan isi: KTP, NPWP, kemudian Kartu Keluarga' },
+  { key: 'pendidikan_ijazah_transkrip_str', label: 'Ijazah, Transkrip Nilai, dan STR', kind: 'pdf', req: true,
+    isi: 'Digabung satu file PDF — urutan isi: Ijazah, transkrip nilai, kemudian STR' },
+  { key: 'cv_sertifikat_pengalaman', label: 'CV, Sertifikat Keahlian/Pelatihan, dan Pengalaman Kerja', kind: 'pdf', req: true,
+    isi: 'Digabung satu file PDF — urutan isi: CV, sertifikat keahlian/pelatihan, kemudian dokumen pengalaman kerja (jika ada)' },
+  { key: 'pasfoto', label: 'Pasfoto Terbaru', kind: 'img', req: true,
+    isi: 'Latar belakang biru, ukuran 4 x 6 cm, wajah terlihat jelas — JPG/JPEG/PNG 50–200 KB' }
 ];
+/* Kunci jenis dokumen lama (pra-v2.1.0) — hanya untuk tampilan arsip baca-saja;
+   tidak pernah dipakai sebagai slot unggah aktif. */
+var DOC_ARSIP_KEYS = ['suratlamaran','ktp','kk','npwp','tabungan','ijazah','transkrip','cv','skck','sksehat','sp','foto','str','sertifikat','skpengalaman','pkd-sedia','pkd-kontrak'];
+function docTypeOf(k){
+  return DOC_TYPES.find(function(t){ return t.key === k; }) || null;
+}
+/* Label jenis dokumen apa pun (resmi atau arsip lama) */
+function docLabelOf(k){
+  var ARSIP_LABEL = { suratlamaran:'Surat Lamaran (arsip jenis lama)', ktp:'KTP (arsip jenis lama)', kk:'Kartu Keluarga (arsip jenis lama)', npwp:'NPWP (arsip jenis lama)',
+    tabungan:'Buku Tabungan (arsip jenis lama)', ijazah:'Ijazah (arsip jenis lama)', transkrip:'Transkrip Nilai (arsip jenis lama)',
+    cv:'CV (arsip jenis lama)', skck:'SKCK (arsip jenis lama)', sksehat:'Surat Keterangan Sehat (arsip jenis lama)',
+    sp:'Surat Pernyataan (arsip jenis lama)', foto:'Pas Foto 3x4 (arsip jenis lama)', str:'STR (arsip jenis lama)',
+    sertifikat:'Sertifikat (arsip jenis lama)', skpengalaman:'Surat Pengalaman Kerja (arsip jenis lama)',
+    'pkd-sedia':'Surat Kesediaan PKD (arsip jenis lama)', 'pkd-kontrak':'Surat Bebas Ikatan Kontrak (arsip jenis lama)' };
+  var t = docTypeOf(k);
+  return t ? t.label : (ARSIP_LABEL[k] || k);
+}
 var KEPRI_CRITERIA = ['Penampilan & Sopan Santun','Kemampuan Komunikasi','Stabilitas Emosi','Motivasi Kerja'];
 var LOYAL_CRITERIA = ['Kesetiaan pada Institusi','Integritas & Kehonestan','Kedisiplinan','Komitmen Pengembangan Diri'];
 
@@ -519,13 +541,13 @@ function seedDB(){
   var dayMs = 86400e3;
   d.lamaran.push({ id:'L-0001', pelamarId:'u-p1', lowonganId:'lo1', createdAt: now()-dayMs*6, stage:'kompetensi',
     berkas:{status:'diterima', decidedBy:'u-op', decidedAt: now()-dayMs*4, note:'Berkas lengkap & valid.',
-      docs:{ktp:{status:'valid'},kk:{status:'valid'},ijazah:{status:'valid'},transkrip:{status:'valid'},cv:{status:'valid'},skck:{status:'valid'},sp:{status:'valid'},foto:{status:'valid'},str:{status:'valid'},sertifikat:{status:'perlu_perbaikan',note:'Sertifikat BHD tidak terbaca — mohon unggah ulang.'}}},
+      docs:{surat_lamaran:{status:'valid'},identitas_ktp_npwp_kk:{status:'valid'},pendidikan_ijazah_transkrip_str:{status:'valid'},cv_sertifikat_pengalaman:{status:'perlu_perbaikan',note:'Halaman sertifikat tidak terbaca — mohon unggah ulang berkas gabungan.'},pasfoto:{status:'valid'}}},
     sanggah:{status:'none'},
     kompetensi:{status:'dijadwalkan', jadwal:{start: now()-600e3, durMin:60}},
     wawancara:{status:'belum'}, kesehatan:{status:'belum'}, hasil:{status:null} });
   d.lamaran.push({ id:'L-0002', pelamarId:'u-p2', lowonganId:'lo1', createdAt: now()-dayMs*9, stage:'kesehatan',
     berkas:{status:'diterima', decidedBy:'u-op', decidedAt: now()-dayMs*8, note:'Berkas lengkap.',
-      docs:{ktp:{status:'valid'},kk:{status:'valid'},ijazah:{status:'valid'},transkrip:{status:'valid'},cv:{status:'valid'},skck:{status:'valid'},sp:{status:'valid'},foto:{status:'valid'},str:{status:'valid'},sertifikat:{status:'valid'}}},
+      docs:{surat_lamaran:{status:'valid'},identitas_ktp_npwp_kk:{status:'valid'},pendidikan_ijazah_transkrip_str:{status:'valid'},cv_sertifikat_pengalaman:{status:'valid'},pasfoto:{status:'valid'}}},
     sanggah:{status:'none'},
     kompetensi:{status:'selesai', score:82, mode:'cbt', completedAt: now()-dayMs*2},
     wawancara:{status:'selesai', jadwal:{start: now()-dayMs*1, durMin:30, lokasi:'Ruang Rapat Dinas', pewawancara:'Indah Permata, M.Psi. & drg. Yusuf Hakim'},
@@ -534,13 +556,13 @@ function seedDB(){
     hasil:{status:null} });
   d.lamaran.push({ id:'L-0003', pelamarId:'u-p3', lowonganId:'lo2', createdAt: now()-dayMs*7, stage:'berkas',
     berkas:{status:'ditolak', decidedBy:'u-op', decidedAt: now()-dayMs*1, note:'Transkrip nilai tidak ditemukan dan STR tidak relevan dengan formasi Analis Kesehatan.',
-      docs:{ktp:{status:'valid'},kk:{status:'valid'},ijazah:{status:'valid'},transkrip:{status:'perlu_perbaikan',note:'Dokumen transkrip tidak terupload.'},cv:{status:'valid'},skck:{status:'valid'},sp:{status:'valid'},foto:{status:'valid'},str:{status:'valid'},sertifikat:{status:'menunggu'}}},
+      docs:{surat_lamaran:{status:'valid'},identitas_ktp_npwp_kk:{status:'valid'},pendidikan_ijazah_transkrip_str:{status:'perlu_perbaikan',note:'Halaman transkrip tidak terbaca pada berkas gabungan — unggah ulang.'},cv_sertifikat_pengalaman:{status:'valid'},pasfoto:{status:'valid'}}},
     sanggah:{status:'terbuka', deadline: now()+dayMs*3-3600e3*5,
       alasanPenolakan:'Transkrip nilai tidak ditemukan dan STR tidak relevan dengan formasi Analis Kesehatan.'},
     kompetensi:{status:'belum'}, wawancara:{status:'belum'}, kesehatan:{status:'belum'}, hasil:{status:null} });
   d.lamaran.push({ id:'L-0004', pelamarId:'u-p4', lowonganId:'lo3', createdAt: now()-dayMs*2, stage:'berkas',
     berkas:{status:'menunggu', decidedBy:null, decidedAt:null, note:null,
-      docs:{ktp:{status:'menunggu'},kk:{status:'menunggu'},ijazah:{status:'menunggu'},transkrip:{status:'menunggu'},cv:{status:'menunggu'},skck:{status:'menunggu'},sp:{status:'menunggu'},foto:{status:'menunggu'},str:{status:'menunggu'},sertifikat:{status:'menunggu'}}},
+      docs:{surat_lamaran:{status:'menunggu'},identitas_ktp_npwp_kk:{status:'menunggu'},pendidikan_ijazah_transkrip_str:{status:'menunggu'},cv_sertifikat_pengalaman:{status:'menunggu'},pasfoto:{status:'menunggu'}}},
     sanggah:{status:'none'},
     kompetensi:{status:'belum'}, wawancara:{status:'belum'}, kesehatan:{status:'belum'}, hasil:{status:null} });
 

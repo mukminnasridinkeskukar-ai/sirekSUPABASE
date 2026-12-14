@@ -162,6 +162,13 @@ do $$ begin drop trigger if exists trg_sirek_lamaran_periode on lamaran; create 
 
 -- ============================================================
 -- 6) BERKAS/DOKUMEN TERUNGGAH — METADATA SAJA (fisik di Storage)
+-- Pemetaan metadata standar (v2.1.0): key=document_type (5 kategori resmi:
+-- surat_lamaran, identitas_ktp_npwp_kk, pendidikan_ijazah_transkrip_str,
+-- cv_sertifikat_pengalaman, pasfoto) · name=original_filename · mime=mime_type ·
+-- size=file_size · bucket=storage_bucket · storage_path=object path ·
+-- lamaran_id=application linkage · uploaded_at/updated_at.
+-- Jenis dokumen lama pada baris historis dipertahankan sebagai arsip;
+-- baris BARU divalidasi trigger sirek_guard_files_write (patch 15).
 -- ============================================================
 create table if not exists files (
   id           bigserial primary key,
@@ -175,6 +182,7 @@ create table if not exists files (
   storage_path text,
   checksum     text,
   uploaded_at  timestamptz not null default now(),
+  updated_at   timestamptz,
   restored_at  timestamptz,
   data         text,   -- legacy Neon (dataURL) — tidak diisi pada unggahan baru
   data_b       bytea   -- legacy Neon (bytea terenkripsi) — tidak diisi pada unggahan baru

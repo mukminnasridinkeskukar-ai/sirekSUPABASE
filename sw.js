@@ -36,13 +36,18 @@
    kasus akun impor data lama) tidak lagi tampil sebagai "Email tidak
    terdaftar." — sekarang menyebut penyebab & solusi (skrip penautan akun).
    Perbaikan inti ada di sisi database: supabase/13-tautkan-akun-auth.sql. */
+/* v2.1.0: cache dinaikkan (v65 → v66) — RESTRUKTURISASI TOTAL DOKUMEN:
+   standar resmi tinggal 5 unggahan wajib (4 PDF maks. 100 KB + pasfoto
+   JPG/JPEG/PNG 50–200 KB); validasi ketat browser+server (magic bytes,
+   whitelist jenis di trigger files, bucket limit/MIME); alur template
+   panitia dihapus; arsip jenis lama read-only. Patch DB wajib: 15-standar-dokumen.sql. */
 /* v2.0.6: cache dinaikkan (v64 → v65) — patch integritas 14 Des 2026:
    (1) execDelete users via RPC sirek_admin_delete_user (auth + Storage
        ikut dibersihkan); (2) retry alokasi nomor lamaran pada benturan
        UNIQUE (race dua perangkat); (3) tombol dev "Reset Seluruh Data"
        dihapus; (4) teks validasi sandi 8 karakter diselaraskan.
    PATCH DATABASE WAJIB JALAN DULU: supabase/14-perbaikan-integritas.sql. */
-var CACHE = 'sirek-v65-supabase';
+var CACHE = 'sirek-v66-supabase';
 var SHELL = [
   './',
   './index.html',

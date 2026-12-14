@@ -37,7 +37,9 @@ function biodataReq(p){
 }
 function docsStatus(uid_){
   var files = DB.files[uid_] || {};
-  var needed = DOC_TYPES.filter(function(t){ return t.req || t.nakes; });
+  /* v2.1.0: seluruh 5 kategori resmi bersifat wajib — tanpa syarat kondisional
+     nakes/pkd (jenis dokumen lama sudah dihapus dari alur aktif). */
+  var needed = DOC_TYPES.filter(function(t){ return t.req; });
   var have = needed.filter(function(t){ return files[t.key]; }).length;
   return { have: have, total: needed.length, files: files };
 }
@@ -59,7 +61,8 @@ function canApply(uid_, lo){
     return { ok:false, msg: msg, go:'#/pelamar/biodata' };
   }
   var st = docsStatus(uid_);
-  var needReq = DOC_TYPES.filter(function(t){ return t.req || (t.nakes && lo.nakes) || (t.pkd && lo.jalur === JALUR_PKD); });
+  /* v2.1.0: lima kategori resmi wajib untuk semua lowongan */
+  var needReq = DOC_TYPES.filter(function(t){ return t.req; });
   var missingDoc = needReq.filter(function(t){ return !st.files[t.key]; });
   if(missingDoc.length) return { ok:false, msg:'Dokumen wajib belum lengkap: ' + missingDoc.map(function(t){return t.label;}).join(', '), go:'#/pelamar/dokumen' };
   return { ok:true };
@@ -460,54 +463,13 @@ function docStatusBadge(k, lams, files){
   if(sts.indexOf('perlu_perbaikan') >= 0) return '<span class="badge b-dan">Perlu Perbaikan</span>';
   return '<span class="badge b-info">Terunggah</span>';
 }
-function tplExt(name){
-  var m = /\.([a-z0-9]{2,4})$/i.exec(name || '');
-  return m ? m[1].toUpperCase() : 'PDF';
-}
-/* v1.7.2: KONDISI JUJUR NOTIFIKASI TEMPLATE (akar keluhan "template belum
-   diunggah panitia" padahal superadmin sudah mengunggah). Pesan tunggal
-   (tanpa duplikat string) dan pembedaan eksplisit antara:
-   1) template memang belum diunggah (baris tidak ada di server pusat),
-   2) template terdaftar (metadata tiba dari pull) → badge Tersedia + tombol Unduh,
-   3) GAGAL MENGAMBIL DATA dari server pusat (sinkronisasi error) — kondisi ini
-      TIDAK BOLEH diklaim "belum diunggah"; tampil pesan kegagalan + tombol
-      Muat Ulang Data,
-   4) terdaftar tetapi berkas tidak tersedia di pusat (unduh 404) — pesan
-      tersendiri pada unduhTemplate().
-   Sumber data tetap database pusat (tanpa localStorage): status error dibaca
-   dari state sinkronisasi SirekSync (hasil pull /api/sync terakhir). */
-var TPL_MSG_WAIT = 'Template belum diunggah panitia.';
-/* v1.8.1: urutan tampil slot template di menu Dokumen — dua template Jalur
-   Penugasan Khusus Daerah di atas, Surat Pernyataan Keaslian Dokumen &
-   Bersedia Ditempatkan ('sp') di PALING BAWAH. */
-var TPL_ORDER = ['pkd-sedia', 'pkd-kontrak', 'sp'];
-/* v1.8.1: badge "berkas template kosong di pusat" — metadata terdaftar tetapi
-   data berkasnya hilang/tidak sah di server (kasus produksi: pkd-sedia 404).
-   Tampil TANPA tombol unduh agar pengguna tidak menekan tombol yang pasti gagal;
-   kartu panitia menandai baris yang sama agar diunggah ulang. */
-function tplNoFileBadge(){
-  return '<span class="badge b-dan">' + I('alert') + ' Berkas template tidak tersedia di pusat — panitia perlu mengunggah ulang</span>';
-}
-var TPL_MSG_UNCERTAIN = 'Status template tidak dapat dipastikan — data terakhir dari server pusat gagal diambil.';
-function tplSyncError(){
-  var st = (window.SirekSync && window.SirekSync.status) || {};
-  return st.status === 'error' ? String(st.lastError || '') : '';
-}
-function tplBadge(){
-  return '<span class="badge b-gray">' + (tplSyncError() ? 'Tidak dapat diperiksa' : 'Menunggu panitia') + '</span>';
-}
-function tplWaitSpan(){
-  return '<span class="tiny muted" style="align-self:center">' + (tplSyncError() ? TPL_MSG_UNCERTAIN : TPL_MSG_WAIT) + '</span>';
-}
-/* Callout kegagalan sinkronisasi (hanya saat pull terakhir benar-benar error) */
-function tplSyncErrorCallout(){
-  var err = tplSyncError();
-  if(!err) return '';
-  return '<div class="callout warn mt-8">' + I('alert') + '<div><b>Gagal mengambil data template dari server pusat.</b> ' +
-    'Template mungkin SUDAH diunggah panitia — status di bawah belum pasti. Pesan teknis: <span class="mono tiny">' + esc(err.slice(0, 160)) + '</span>. ' +
-    'Coba muat ulang data; bila tetap gagal, periksa koneksi internet lalu muat ulang halaman.</div>' +
-    '<button class="btn btn-out btn-sm mt-8" data-action="tpl-refresh">' + I('refresh') + ' Muat Ulang Data</button></div>';
-}
+/* ============================================================
+   v2.1.0 RESTRUKTURISASI DOKUMEN: alur "Dokumen Template" panitia DIHAPUS
+   dari alur aktif. Standar baru hanya memuat 5 unggahan wajib yang tidak
+   memerlukan template tanda tangan (surat pernyataan/PKD sudah tidak
+   dipersyaratkan). Baris templates historis tetap tersimpan di database
+   sebagai arsip; lapisan sinkronisasi tidak diubah.
+   ============================================================ */
 function dokumenView(){
   var u = me();
   var files = DB.files[u.id] || {};
@@ -519,40 +481,27 @@ function dokumenView(){
       if(d.status === 'perlu_perbaikan' && d.note) verNotes[k] = d.note;
     });
   });
-  /* AUDIT v1.3.15: relevansi PKD dihitung dari lamaran MILIK pelamar ini saja —
-     sebelumnya global (DB.lamaran), sehingga lamaran PKD pelamar lain membuat
-     dokumen/template PKD tampil sebagai relevan untuk semua pengguna. */
-  var punyaPkD = lams.some(function(l){ var lo2 = lowonganOf(l); return lo2 && lo2.jalur === JALUR_PKD; });
-  /* AUDIT v1.3.15: dokumen wajib aktual = standar (req) + STR bila formasi Nakes
-     + dokumen khusus PKD bila melamar jalur Penugasan Khusus Daerah. */
-  var wajib = DOC_TYPES.filter(function(t){
-    return t.req || (t.nakes && lams.some(function(l){ var lo2 = lowonganOf(l); return lo2 && lo2.nakes; })) || (t.pkd && punyaPkD);
-  });
+  /* v2.1.0: lima kategori resmi wajib untuk semua lowongan */
+  var wajib = DOC_TYPES.filter(function(t){ return t.req; });
   var kurang = wajib.filter(function(t){ return !files[t.key]; });
-  var html = pageHead('Dokumen Standar', 'Unggah dokumen sesuai ketentuan resmi: <b>Dokumen persyaratan wajib PDF, ukuran 100\u2013250 KB</b> · <b>Foto pelamar wajib JPG/JPEG/PNG, ukuran 300\u2013500 KB</b>. Berkas di luar ketentuan ditolak sistem (divalidasi di browser dan server).');
-  html += '<div class="callout info mb-16">' + I('info') + '<div>Dokumen yang sudah diverifikasi oleh Operator Berkas akan berstatus <b>Valid</b>. Jika berstatus <b>Perlu Perbaikan</b>, unggah ulang sesuai catatan operator.</div></div>';
+  var html = pageHead('Dokumen Standar', 'DOKUMEN STANDAR — Unggah dokumen sesuai ketentuan resmi: <b>dokumen persyaratan wajib PDF dengan ukuran maksimal 100 KB</b>. <b>Pasfoto pelamar wajib JPG/JPEG/PNG dengan ukuran 50\u2013200 KB</b>. Berkas di luar ketentuan akan ditolak sistem (divalidasi di browser dan server).');
+  html += '<div class="callout warn mb-16">' + I('alert') + '<div><b>Dokumen gabungan harus sudah disatukan menjadi satu file PDF sebelum diunggah.</b> Sistem TIDAK menyediakan unggahan terpisah untuk KTP, NPWP, Kartu Keluarga, Ijazah, Transkrip, STR, CV, sertifikat, atau pengalaman kerja — satukan seluruh bagian dalam urutan yang ditentukan pada setiap kartu di bawah.</div></div>';
+  html += '<div class="callout info mb-16">' + I('info') + '<div>Dokumen yang sudah diverifikasi oleh Operator Berkas akan berstatus <b>Terverifikasi</b>. Jika berstatus <b>Tidak Sesuai</b>, perbaiki sesuai catatan operator lalu unggah ulang. Setiap unggahan dikirim otomatis ke server pusat (Supabase Storage) — pantau chip sinkronisasi di header.</div></div>';
 
-  /* ===== BAGIAN SYARAT TAMBAHAN (AUDIT v1.3.15) ===== */
-  html += '<div class="card mb-16"><div class="card-h"><h3 class="h-font">Syarat Tambahan</h3><div class="ch-desc">Persyaratan dokumen &amp; ketentuan khusus untuk lowongan yang Anda pilih. Pada daftar dokumen di bawah, tanda <span class="f-req">*</span> menandai dokumen wajib; sisanya opsional.</div></div><div class="card-b">' +
-    '<div class="between wrap mb-8"><b class="small h-font">Kelengkapan Dokumen Wajib</b><span class="badge ' + (kurang.length ? 'b-dan' : 'b-em') + '">' + (wajib.length - kurang.length) + '/' + wajib.length + ' Terunggah</span></div>' +
+  /* ===== KEPATUHAN DOKUMEN WAJIB (v2.1.0) ===== */
+  html += '<div class="card mb-16"><div class="card-h"><h3 class="h-font">Kelengkapan Dokumen Wajib</h3><div class="ch-desc">Lima jenis unggahan wajib — satu-satunya standar dokumen pelamar SIREK.</div></div><div class="card-b">' +
+    '<div class="between wrap mb-8"><b class="small h-font">Status Kelengkapan</b><span class="badge ' + (kurang.length ? 'b-dan' : 'b-em') + '">' + (wajib.length - kurang.length) + '/' + wajib.length + ' Terunggah</span></div>' +
     (kurang.length
       ? '<div class="callout warn">' + I('alert') + '<div><b>' + kurang.length + ' dokumen wajib belum terunggah:</b> ' + kurang.map(function(t){ return esc(t.label); }).join('; ') + '. Lengkapi pada daftar dokumen di bawah sebelum tahap Seleksi Berkas.</div></div>'
-      : '<div class="callout ok">' + I('check') + '<div><b>Semua dokumen wajib telah terunggah.</b>' + (Object.keys(verNotes).length ? ' Perhatikan catatan verifikator pada dokumen berstatus Perlu Perbaikan.' : '') + '</div></div>');
-  if(!lams.length){
-    html += '<div class="small muted mt-8">Anda belum memilih lowongan. Dokumen standar wajib berlaku untuk semua lowongan; syarat tambahan jalur — contoh STR untuk formasi Named &amp; Nakes atau dokumen khusus Penugasan Khusus Daerah — akan tampil di bagian ini setelah Anda mendaftar lowongan.</div>';
-  } else {
+      : '<div class="callout ok">' + I('check') + '<div><b>Semua 5 dokumen wajib telah terunggah.</b>' + (Object.keys(verNotes).length ? ' Perhatikan catatan verifikator pada dokumen berstatus Tidak Sesuai.' : '') + '</div></div>');
+  if(lams.length){
     html += lams.map(function(l){
       var lo = lowonganOf(l);
       if(!lo) return '';
       var stg = STAGES[stageOf(l)];
-      var pkd = lo.jalur === JALUR_PKD;
       var items = [];
-      if(lo.nakes) items.push('<b>STR aktif (wajib — formasi Named &amp; Nakes)</b> ' + docStatusBadge('str', lams, files));
-      if(lo.certs && lo.certs.indexOf('btcls') >= 0) items.push('Formasi mewajibkan <b>sertifikasi BTCLS</b> — cantumkan pada CV dan unggah sertifikatnya sebagai berkas tambahan.');
-      if(lo.certs && lo.certs.indexOf('kkmn') >= 0) items.push('Formasi mewajibkan <b>sertifikasi KKMN/PPGDON</b> — cantumkan pada CV dan unggah sertifikatnya sebagai berkas tambahan.');
-      if(pkd) DOC_TYPES.filter(function(t){ return t.pkd; }).forEach(function(t){
-        items.push('<b>' + esc(t.label) + ' (wajib — jalur Penugasan Khusus Daerah)</b> ' + docStatusBadge(t.key, lams, files) + ' <span class="tiny muted">— template di bagian Dokumen Template di bawah</span>');
-      });
+      if(lo.certs && lo.certs.indexOf('btcls') >= 0) items.push('Formasi mewajibkan <b>sertifikasi BTCLS</b> — masukkan sertifikat ke dalam berkas gabungan CV, Sertifikat, dan Pengalaman Kerja.');
+      if(lo.certs && lo.certs.indexOf('kkmn') >= 0) items.push('Formasi mewajibkan <b>sertifikasi KKMN/PPGDON</b> — masukkan sertifikat ke dalam berkas gabungan CV, Sertifikat, dan Pengalaman Kerja.');
       (lo.syarat || '').split('\n').filter(Boolean).forEach(function(s){
         items.push('Ketentuan lowongan: ' + esc(s));
       });
@@ -561,174 +510,86 @@ function dokumenView(){
         '<div class="doc-meta">' + jalurBadge(lo.jalur) + (lo.unit ? ' · ' + esc(lo.unit) : '') + ' · Tahap: <b>' + (stg ? stg.label : esc(l.stage)) + '</b> · Batas lamaran: ' + fmtDate(lo.deadline) + '</div>' +
         (items.length
           ? '<ul class="list-reset small mt-8">' + items.map(function(x){ return '<li>' + I('check') + '<span>' + x + '</span></li>'; }).join('') + '</ul>'
-          : '<div class="small muted mt-8">Tidak ada syarat tambahan di luar dokumen standar.</div>') +
+          : '<div class="small muted mt-8">Tidak ada syarat tambahan di luar lima dokumen standar.</div>') +
         '</div></div>';
     }).join('');
   }
   html += '</div></div>';
 
-  /* ===== BAGIAN DOKUMEN TEMPLATE (AUDIT v1.3.15) =====
-     Hanya template yang relevan dengan lowongan pelamar yang ditampilkan. */
-  var tplTypes = TPL_ORDER.map(function(k){ return DOC_TYPES.find(function(t){ return t.key === k; }); })
-    .filter(function(t){ return t && t.tpl && (!t.pkd || punyaPkD); });
-  html += '<div class="card mb-16"><div class="card-h"><h3 class="h-font">Dokumen Template</h3><div class="ch-desc">Template resmi yang diunggah panitia. Unduh, cetak, isi &amp; tandatangani (lengkapi materai bila disyaratkan), lalu unggah hasil pindainya pada daftar dokumen di bawah.</div></div><div class="card-b">' +
-    (tplTypes.length ? tplTypes.map(function(t){
-      var tpl = (DB.templates || {})[t.key];
-      return '<div class="doc-item"><div class="doc-ico">' + I('file') + '</div>' +
-        '<div class="doc-info"><div class="doc-name">' + esc(tpl ? tpl.name : t.label) + '</div>' +
-        '<div class="doc-meta">' + (tpl ? 'Format: ' + tplExt(tpl.name) + (tpl.size ? ' · ' + (tpl.size/1024).toFixed(0) + ' KB' : '') + ' · Diunggah panitia ' + fmtDate(tpl.uploadedAt) : 'Fungsi: ' + esc(t.label) + ' — menunggu unggahan panitia') + '</div>' +
-        '<div class="doc-meta tiny">' + (t.pkd ? 'Khusus jalur Penugasan Khusus Daerah · ' : '') + 'setelah diisi &amp; ditandatangani, unggah sebagai dokumen <b>' + esc(t.label) + '</b></div></div>' +
-        (tpl ? (tpl.hasFile === false
-          ? tplNoFileBadge()
-          : '<span class="badge b-em">Tersedia</span><button class="btn btn-ghost btn-sm" data-action="dl-template" data-k="' + t.key + '">' + I('download') + ' Unduh Template</button>')
-        : tplBadge()) +
-      '</div>';
-    }).join('') : '<div class="small muted">Belum ada dokumen template yang diperlukan untuk lowongan yang Anda pilih. Template resmi hanya tampil di sini bila lowongan Anda memerlukannya.</div>') +
-    tplSyncErrorCallout() +
-    '</div></div>';
-
+  /* ===== LIMA KARTU UNGGAHAN RESMI (v2.1.0) =====
+     Setiap kartu memuat: nama dokumen, daftar isi, format, batas ukuran,
+     status wajib, nama & ukuran berkas terpilih, indikator validasi,
+     status unggah, tombol pilih file/preview/ganti/hapus. */
   html += DOC_TYPES.map(function(t){
     var f = files[t.key];
-    var tpl = t.tpl ? (DB.templates || {})[t.key] : null;
-    var isReq = t.req || t.nakes || (t.pkd && punyaPkD);
-    var isImg = f && /^image\//.test(f.type);
+    var isImg = t.kind === 'img';
+    var ket = isImg
+      ? 'Format <b>JPG/JPEG/PNG</b> · Ukuran <b>50\u2013200 KB</b> · Latar biru · 4 x 6 cm'
+      : 'Format <b>PDF</b> · Ukuran <b>maksimal 100 KB</b>';
     return '<div class="doc-item">' +
       '<div class="doc-ico">' + I(isImg ? 'eye' : 'file') + '</div>' +
-      '<div class="doc-info"><div class="doc-name">' + t.label + ' ' + (t.pkd ? '<span class="badge b-info">' + I('file') + ' Jalur PKD</span>' : (isReq ? '<span class="f-req">*</span>' : '')) + '</div>' +
-      '<div class="doc-meta">' + (f ? esc(f.name) + ' · ' + (f.size/1024).toFixed(0) + ' KB · ' + fmtDate(f.uploadedAt) : 'Belum diunggah' + (t.pkd ? (punyaPkD ? ' — wajib (jalur Penugasan Khusus Daerah)' : ' — wajib bila melamar jalur Penugasan Khusus Daerah') : (isReq ? ' — wajib' : ' — opsional'))) + '</div>' +
-      /* v1.13.1: keterangan ketentuan upload per kolom + indikator validasi */
-      '<div class="doc-meta tiny">' + (t.key === 'foto'
-        ? 'Ketentuan: <b>Format JPG/JPEG/PNG · Ukuran 300\u2013500 KB</b>'
-        : 'Ketentuan: <b>Format PDF · Ukuran 100\u2013250 KB</b>') + '</div>' +
+      '<div class="doc-info"><div class="doc-name">' + esc(t.label) + ' <span class="f-req">*</span> <span class="badge b-gray">Wajib</span></div>' +
+      '<div class="doc-meta tiny">' + I('list') + ' Isi dokumen: ' + esc(t.isi) + '</div>' +
+      '<div class="doc-meta">' + (f ? esc(f.name) + ' · ' + (f.size/1024).toFixed(0) + ' KB · diunggah ' + fmtDate(f.uploadedAt) : 'Belum diunggah — wajib') + '</div>' +
+      '<div class="doc-meta tiny">' + ket + '</div>' +
       '<div class="doc-meta" data-doc-val="' + t.key + '">' + (f ? '<span class="badge b-em">' + I('check') + ' Valid \u2014 ' + esc(f.name) + ' \u00b7 ' + (f.size/1024).toFixed(0) + ' KB</span>' : '') + '</div>' +
       (verNotes[t.key] ? '<div class="doc-note">' + I('alert') + ' Catatan verifikator: ' + esc(verNotes[t.key]) + '</div>' : '') + '</div>' +
-      /* v1.8.0: thumbnail on-demand (data-fid → SirekSync.hydrateDocThumbs);
-         berkas legacy ber-data lokal tetap tampil langsung */
       (isImg && f ? (f.data ? '<img class="doc-thumb" src="' + f.data + '" alt="' + esc(t.label) + '">' : (f.id != null ? '<img class="doc-thumb" data-fid="' + esc(f.id) + '" data-at="' + esc(f.uploadedAt || '') + '" alt="' + esc(t.label) + '">' : '')) : '') +
       (f ? '<span class="badge b-em">Terunggah</span>' : '<span class="badge b-gray">Kosong</span>') +
-      '<label class="btn btn-out btn-sm" style="cursor:pointer">' + I('upload') + ' ' + (f ? 'Unggah Ulang' : 'Unggah') + '<input type="file" ' + (t.key === 'foto' ? 'accept=".jpg,.jpeg,.png,image/jpeg,image/png"' : 'accept=".pdf,application/pdf"') + ' style="display:none" data-doc-upload="' + t.key + '"></label>' +
-      (t.tpl ? (tpl ? (tpl.hasFile === false
-          ? '<span class="badge b-dan">Berkas template kosong di pusat</span>'
-          : '<button class="btn btn-ghost btn-sm" data-action="dl-template" data-k="' + t.key + '">' + I('download') + ' Unduh Template</button>')
-        : tplWaitSpan()) : '') +
+      '<label class="btn btn-out btn-sm" style="cursor:pointer">' + I('upload') + ' ' + (f ? 'Ganti Dokumen' : 'Pilih File') + '<input type="file" ' + (isImg ? 'accept=".jpg,.jpeg,.png,image/jpeg,image/png"' : 'accept=".pdf,application/pdf"') + ' style="display:none" data-doc-upload="' + t.key + '"></label>' +
       (f ? '<button class="btn btn-ghost btn-sm" data-action="view-doc" data-k="' + t.key + '">' + I('eye') + ' Pratinjau</button>' +
            '<button class="btn btn-out-dan btn-sm" data-action="del-doc" data-k="' + t.key + '">' + I('trash') + '</button>' : '') +
     '</div>';
   }).join('');
+
+  /* ===== ARSIP DOKUMEN JENIS LAMA (read-only, v2.1.0) =====
+     Berkas historis dengan jenis di luar 5 kategori resmi DIPERTAHANKAN —
+     tidak dihapus dan tetap dapat dilihat/diunduh, tetapi tidak lagi menjadi
+     syarat dan tidak memiliki slot unggah aktif. */
+  var arsipKeys = DOC_ARSIP_KEYS.filter(function(k){ return files[k]; });
+  if(arsipKeys.length){
+    html += '<div class="card mt-16"><div class="card-h"><h3 class="h-font">' + I('archive') + ' Arsip Dokumen Jenis Lama</h3><div class="ch-desc">Berkas historis dari persyaratan sebelumnya — dipertahankan sebagai arsip, bukan bagian dari 5 dokumen wajib saat ini.</div></div><div class="card-b">' +
+      arsipKeys.map(function(k){
+        var f = files[k];
+        return '<div class="doc-item"><div class="doc-ico">' + I('file') + '</div>' +
+          '<div class="doc-info"><div class="doc-name">' + esc(docLabelOf(k)) + '</div>' +
+          '<div class="doc-meta">' + esc(f.name || '-') + ' · ' + ((f.size||0)/1024).toFixed(0) + ' KB · ' + fmtDate(f.uploadedAt) + '</div></div>' +
+          '<span class="badge b-gray">Arsip</span>' +
+          '<button class="btn btn-ghost btn-sm" data-action="view-doc" data-k="' + k + '">' + I('eye') + ' Pratinjau</button>' +
+          '</div>';
+      }).join('') + '</div></div>';
+  }
   return html;
 }
-/* Unduh template dokumen (diunggah superadmin) — PKD.
-   v1.7.1 AKAR PERBAIKAN "tombol Unduh Template tidak berfungsi": sebelumnya
-   unduhan 100% bergantung pada payload berkas (templates.data ±2,7 MB base64)
-   yang ikut polling /api/sync tiap 30 detik. Bila payload itu gagal/terputus
-   (rate limit, respons melewati batas ukuran respons serverless, jaringan
-   transien), template TETAP tampil di menu Dokumen (metadata lengkap) tetapi
-   klik Unduh menghasilkan toast gagal / berkas korup — unduhan tidak pernah
-   menyentuh server.
-   KINI: klik Unduh Template mengambil berkas ASLI langsung dari database
-   pusat via GET /api/template?key=… (same-origin, token wajib, tamu ditolak)
-   — nama & ekstensi dokumen dijaga oleh Content-Disposition dari server,
-   identik di desktop/laptop/Android/iPhone/tablet, dan setiap unduhan
-   tercatat audit server-side (UNDUH_TEMPLATE).
-   Fallback lokal (dekode data-URL base64 sinkron — AUDIT v1.3.15) dipertahani
-   untuk: hosting legacy tanpa /api (MODE legacy), device superadmin yang
-   sedang offline, dan respons server tidak terjangkau — selama payload
-   lengkap memang tersedia secara lokal.
-   Catatan CSP: connect-src 'self' — fetch same-origin DIIZINKAN; fetch data:
-   dulu DIBLOKIR (alasan fallback lokal memakai dekode atob, bukan fetch). */
-function unduhTemplate(key){
-  var tpl = (DB.templates || {})[key];
-  if(!tpl){ toast(TPL_MSG_WAIT, 'err'); return; }
-  /* v1.8.1: guard dini — bila metadata menyatakan berkas kosong di pusat
-     (has_file=false), jangan buang permintaan; laporkan langsung dan jujur. */
-  if(tpl.hasFile === false){
-    toast('Template "' + (tpl.name || key) + '" terdaftar tetapi berkasnya tidak tersedia di server pusat — minta panitia mengunggah ulang template ini.', 'err');
-    return;
-  }
-  var fallbackName = tpl.name || (key + '-template');
-  var syn = window.SirekSync;
-  var serverMode = syn && syn.enabled && syn.enabled() && syn.fetchAuthed &&
-    location.protocol.indexOf('http') === 0;
-  if(!serverMode){ unduhTemplateLokal(key); return; }
-  toast('Mengunduh template dari server…', 'info');
-  syn.fetchAuthed('api/template?key=' + encodeURIComponent(key)).then(function(r){
-    if(r.status === 404){
-      /* v1.7.2: bedakan kondisi — template terdaftar di menu (metadata tiba)
-         tetapi berkasnya tidak/belum sah di server pusat (unduh 404). Ini
-         BERBEDA dari "belum diunggah": baris metadata ada, berkasnya hilang.
-         Coba payload lokal bila memang lengkap (superadmin yang baru mengunggah
-         di perangkat ini), selain itu laporkan jujur agar panitia mengunggah ulang. */
-      if(tpl.data){ unduhTemplateLokal(key); return null; }
-      toast('Template "' + fallbackName + '" terdaftar tetapi berkasnya tidak tersedia di server pusat — minta panitia mengunggah ulang template ini.', 'err'); return null;
-    }
-    if(!r.ok) throw new Error('HTTP ' + r.status);
-    var cd = r.headers.get('Content-Disposition') || '';
-    var nm = null;
-    try{
-      var m2 = /filename\*=UTF-8''([^;]+)/i.exec(cd);
-      if(m2) nm = decodeURIComponent(m2[1]);
-      else { var m1 = /filename="?([^";]+)"?/i.exec(cd); if(m1) nm = m1[1]; }
-    }catch(e){ nm = null; }
-    return r.blob().then(function(blob){
-      triggerUnduh(blob, nm || fallbackName);
-    });
-  }).catch(function(){
-    /* server tak terjangkau → payload lokal utuh? gunakan; jika tidak → gagal jujur */
-    if(tpl.data){ unduhTemplateLokal(key); return; }
-    toast('Template tidak dapat diunduh — pastikan koneksi stabil, lalu coba lagi.', 'err');
-  });
-}
-/* Pemicu unduhan dari Blob + nama berkas (semua perangkat modern). */
-function triggerUnduh(blob, name){
-  try{
-    var a = document.createElement('a');
-    a.href = URL.createObjectURL(blob);
-    a.download = name;
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(function(){ URL.revokeObjectURL(a.href); }, 4000);
-    toast('Template terunduh: ' + name, 'ok');
-  }catch(e){ toast('Template tidak dapat diunduh.', 'err'); }
-}
-/* Jalur lama v1.3.15 — dekode data-URL lokal menjadi Blob (sinkron).
-   Dipertahani sebagai fallback (mode legacy/offline). */
-function unduhTemplateLokal(key){
-  var tpl = (DB.templates || {})[key];
-  if(!tpl || !tpl.data){ toast(TPL_MSG_WAIT, 'err'); return; }
-  try{
-    var m = /^data:([^;,]+)?(;base64)?,([\s\S]*)$/.exec(tpl.data);
-    if(!m) throw new Error('format data-url tidak dikenal');
-    var mime = m[1] || 'application/octet-stream';
-    var bin = m[2] ? atob(m[3]) : decodeURIComponent(m[3]);
-    var bytes = new Uint8Array(bin.length);
-    for(var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-    triggerUnduh(new Blob([bytes], { type: mime }), tpl.name || (key + '-template'));
-  }catch(e){ toast('Template tidak dapat diunduh.', 'err'); }
-}
-/* ================= v1.13.1 VALIDASI UPLOAD (ketentuan resmi) =================
-   Dokumen (semua kecuali 'foto'): wajib PDF, 100–250 KB.
-   Foto pelamar (key 'foto')     : wajib JPG/JPEG/PNG, 300–500 KB.
-   KB = 1024 byte; batas inklusif. Pesan = PERSIS aturan resmi dan identik
-   dengan backend (api/_lib.js validateFileWrite) — backend TETAP memvalidasi
-   ulang (MIME + magic bytes + ukuran byte nyata) sebagai sumber kebenaran. */
+/* ================= v2.1.0 VALIDASI UPLOAD (standar dokumen resmi) ============
+   Empat dokumen PDF : wajib PDF, MAKSIMAL 100 KB (tanpa batas minimal —
+                       berkas wajar di bawah 100 KB diterima selama sah).
+   Pasfoto           : wajib JPG/JPEG/PNG, 50–200 KB (latar biru, 4x6 cm).
+   KB = 1024 byte; batas inklusif (PDF tepat 100 KB diterima; pasfoto tepat
+   50 KB dan 200 KB diterima). Pesan = PERSIS standar resmi dan identik dengan
+   guard server (supabase/15-standar-dokumen.sql, fungsi sirek_guard_files_write)
+   — server TETAP memvalidasi ulang (MIME + magic bytes + ukuran + jenis
+   dokumen + prefix path) sebagai sumber kebenaran. */
 var UPLOAD_RULE = {
-  docMin: 100*1024, docMax: 250*1024,
-  fotoMin: 300*1024, fotoMax: 500*1024,
-  MSG_DOC_FORMAT: 'Upload ditolak! Format dokumen wajib PDF.',
-  MSG_DOC_MIN: 'Upload ditolak! Ukuran dokumen minimal 100 KB.',
-  MSG_DOC_MAX: 'Upload ditolak! Ukuran dokumen maksimal 250 KB.',
-  MSG_FOTO_FORMAT: 'Upload ditolak! Foto wajib menggunakan format JPG, JPEG, atau PNG.',
-  MSG_FOTO_MIN: 'Upload ditolak! Ukuran foto minimal 300 KB.',
-  MSG_FOTO_MAX: 'Upload ditolak! Ukuran foto maksimal 500 KB.',
-  MSG_EMPTY: 'Upload ditolak! Berkas kosong atau rusak — unggah ulang berkas yang sah.'
+  docMax: DOC_PDF_MAX,
+  fotoMin: DOC_FOTO_MIN, fotoMax: DOC_FOTO_MAX,
+  MSG_DOC_FORMAT: 'Format dokumen harus PDF.',
+  MSG_DOC_MAX: 'Ukuran maksimal dokumen adalah 100 KB.',
+  MSG_FOTO_FORMAT: 'Pasfoto harus menggunakan format JPG, JPEG, atau PNG.',
+  MSG_FOTO_MIN: 'Ukuran pasfoto minimal 50 KB.',
+  MSG_FOTO_MAX: 'Ukuran pasfoto maksimal 200 KB.',
+  MSG_EMPTY: 'Berkas kosong atau rusak — unggah ulang berkas yang sah.',
+  MSG_NAME: 'Nama berkas terlalu panjang atau mengandung karakter tidak aman — ganti nama berkas (maks. 120 karakter, tanpa simbol aneh), lalu unggah lagi.'
 };
 /* magic bytes dari prefix base64 dataURL (tanpa dekode penuh):
-   PDF 'JVBERi' · PNG 'iVBORw0' · JPEG '/9j/' · GIF 'RmlsZV8/GIF89' dll. */
+   PDF 'JVBERi' · PNG 'iVBORw0' · JPEG '/9j/' — MIME diambil dari ISI berkas,
+   bukan dipercaya dari ekstensi atau klaim peramban. */
 function b64MagicOk(dataUrl, kind){
   try{
     var head = atob(dataUrl.slice(dataUrl.indexOf(',') + 1, dataUrl.indexOf(',') + 32));
     var b = [];
     for(var i = 0; i < Math.min(8, head.length); i++) b.push(head.charCodeAt(i) & 0xFF);
-    if(kind === 'foto'){
+    if(kind === 'img'){
       var png = b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4E && b[3] === 0x47;
       var jpg = b[0] === 0xFF && b[1] === 0xD8 && b[2] === 0xFF;
       return png || jpg;
@@ -736,15 +597,20 @@ function b64MagicOk(dataUrl, kind){
     return b[0] === 0x25 && b[1] === 0x50 && b[2] === 0x44 && b[3] === 0x46; /* %PDF- */
   }catch(e){ return false; }
 }
-/* validasi satu berkas → { ok:bool, msg:string } — pesan identik dengan server */
+/* validasi satu berkas → { ok:bool, msg:string } — pesan identik dengan server.
+   Pemeriksaan: kelengkapan (ada & tidak kosong) → ekstensi → MIME sebenarnya →
+   nama berkas → ukuran aktual (byte). Magic bytes diperiksa pada handleDocUpload
+   setelah berkas terbaca utuh (integritas pembacaan berkas). */
 function validasiBerkasUpload(file, key){
-  var isFoto = key === 'foto';
-  var ket = isFoto ? 'ketentuan foto: JPG/JPEG/PNG, 300–500 KB' : 'ketentuan dokumen: PDF, 100–250 KB';
+  var t = docTypeOf(key);
+  var isImg = t ? t.kind === 'img' : /^image\//.test(file && file.type || '');
+  var ket = isImg ? 'ketentuan pasfoto: JPG/JPEG/PNG, 50–200 KB' : 'ketentuan dokumen: PDF, maksimal 100 KB';
   var kb = function(n){ return (Math.round((n/1024)*10)/10).toLocaleString('id-ID'); };
-  if(!file || file.size === 0) return { ok:false, msg:UPLOAD_RULE.MSG_EMPTY };
-  /* 1) ekstensi + 2) MIME type sebenarnya */
+  if(!file || file.size === undefined || file.size === null) return { ok:false, msg:UPLOAD_RULE.MSG_EMPTY };
+  if(file.size === 0) return { ok:false, msg:UPLOAD_RULE.MSG_EMPTY + ' (' + ket + ')' };
+  /* 1) ekstensi + 2) MIME type sebenarnya (bukan hanya dari ekstensi) */
   var ext = (/\.([a-z0-9]+)$/i.exec(file.name || '') || [])[1] || '';
-  if(isFoto){
+  if(isImg){
     if(!/^image\/(jpeg|png)$/.test(file.type || '') || !/^(jpg|jpeg|png)$/i.test(ext)) {
       var fmt = UPLOAD_RULE.MSG_FOTO_FORMAT + ' Berkas Anda: ' + (file.type || ext || '?') + '. (' + ket + ')';
       return { ok:false, msg:fmt };
@@ -754,12 +620,16 @@ function validasiBerkasUpload(file, key){
       return { ok:false, msg:UPLOAD_RULE.MSG_DOC_FORMAT + ' Berkas Anda: ' + (file.type || ext || '?') + '. (' + ket + ')' };
     }
   }
-  /* 3) ukuran dalam KB (batas inklusif) */
-  if(file.size < (isFoto ? UPLOAD_RULE.fotoMin : UPLOAD_RULE.docMin)) {
-    return { ok:false, msg:(isFoto ? UPLOAD_RULE.MSG_FOTO_MIN : UPLOAD_RULE.MSG_DOC_MIN) + ' Ukuran berkas Anda: ' + kb(file.size) + ' KB. (' + ket + ')' };
+  /* 3) nama berkas: panjang wajar + tanpa karakter kontrol/pemisah path */
+  if(!file.name || file.name.length > 120 || /[\r\n\u0000-\u001f\/\\]/.test(file.name)) {
+    return { ok:false, msg:UPLOAD_RULE.MSG_NAME };
   }
-  if(file.size > (isFoto ? UPLOAD_RULE.fotoMax : UPLOAD_RULE.docMax)) {
-    return { ok:false, msg:(isFoto ? UPLOAD_RULE.MSG_FOTO_MAX : UPLOAD_RULE.MSG_DOC_MAX) + ' Ukuran berkas Anda: ' + kb(file.size) + ' KB. (' + ket + ')' };
+  /* 4) ukuran aktual dalam byte (batas inklusif) */
+  if(isImg){
+    if(file.size < UPLOAD_RULE.fotoMin) return { ok:false, msg:UPLOAD_RULE.MSG_FOTO_MIN + ' Ukuran berkas Anda: ' + kb(file.size) + ' KB. (' + ket + ')' };
+    if(file.size > UPLOAD_RULE.fotoMax) return { ok:false, msg:UPLOAD_RULE.MSG_FOTO_MAX + ' Ukuran berkas Anda: ' + kb(file.size) + ' KB. (' + ket + ')' };
+  } else {
+    if(file.size > UPLOAD_RULE.docMax) return { ok:false, msg:UPLOAD_RULE.MSG_DOC_MAX + ' Ukuran berkas Anda: ' + kb(file.size) + ' KB. (' + ket + ')' };
   }
   return { ok:true, msg:'' };
 }
@@ -772,22 +642,26 @@ function docValBadge(key, ok, text){
 }
 function handleDocUpload(input, key){
   var u = me();
+  var t = docTypeOf(key);
+  if(!t){ toast('Jenis dokumen tidak dikenal — muat ulang halaman.', 'err'); return; }
   var file = input.files && input.files[0];
   input.value = '';
   if(!file) return;
-  /* ---- validasi pra-kirim: ekstensi, MIME, ukuran ---- */
+  /* ---- validasi pra-kirim: kelengkapan, ekstensi, MIME, nama, ukuran ---- */
   var v = validasiBerkasUpload(file, key);
   if(!v.ok){
     toast(v.msg, 'err');
     docValBadge(key, false, I('x') + ' Ditolak — ' + (file.size/1024).toFixed(0) + ' KB');
     return;
   }
+  var isImg = t.kind === 'img';
   var reader = new FileReader();
   reader.onload = function(){
-    /* ---- 4) berkas tidak kosong/rusak: magic bytes dari isi (base64) ---- */
-    if(!b64MagicOk(reader.result, key === 'foto' ? 'foto' : 'doc')){
-      toast(UPLOAD_RULE.MSG_EMPTY + (key === 'foto' ? ' (ketentuan foto: JPG/JPEG/PNG, 300–500 KB)' : ' (ketentuan dokumen: PDF, 100–250 KB)'), 'err');
-      docValBadge(key, false, I('x') + ' Ditolak — isi bukan ' + (key === 'foto' ? 'JPG/PNG' : 'PDF') + ' yang sah');
+    /* ---- integritas berkas: terbaca utuh + magic bytes dari ISI (bukan
+       klaim ekstensi) — ekstensi .pdf berisi bukan PDF ditolak di sini ---- */
+    if(!b64MagicOk(reader.result, isImg ? 'img' : 'doc')){
+      toast(UPLOAD_RULE.MSG_EMPTY + ' Isi berkas bukan ' + (isImg ? 'gambar JPG/PNG' : 'PDF') + ' yang sah. (' + (isImg ? 'ketentuan pasfoto: JPG/JPEG/PNG, 50–200 KB' : 'ketentuan dokumen: PDF, maksimal 100 KB') + ')', 'err');
+      docValBadge(key, false, I('x') + ' Ditolak — isi bukan ' + (isImg ? 'JPG/PNG' : 'PDF') + ' yang sah');
       return;
     }
     DB.files[u.id] = DB.files[u.id] || {};
@@ -799,7 +673,7 @@ function handleDocUpload(input, key){
     audit(u.id,'UPLOAD_DOKUMEN', key, file.name + ' (' + (file.size/1024).toFixed(0) + ' KB)');
     saveDB();
     docValBadge(key, true, I('check') + ' Valid — ' + esc(file.name) + ' · ' + (file.size/1024).toFixed(0) + ' KB');
-    toast('Dokumen ' + DOC_TYPES.find(function(t){return t.key===key;}).label + ' valid (' + (file.size/1024).toFixed(0) + ' KB) — disimpan ke database.', 'ok');
+    toast(t.label + ' valid (' + (file.size/1024).toFixed(0) + ' KB) — dikirim ke server pusat.', 'ok');
     render();
   };
   reader.onerror = function(){
@@ -811,13 +685,9 @@ function handleDocUpload(input, key){
 function viewDoc(k){
   var f = (DB.files[me().id]||{})[k];
   if(!f){ toast('Dokumen belum diunggah.', 'warn'); return; }
-  var t = DOC_TYPES.find(function(x){return x.key===k;});
-  /* v1.6.0: dataURL di-escape (defense-in-depth — validasi konten sudah di
-   backend; esc() menetralkan payload yang menyusup lewat jalur lain).
-   v1.7.6: pratinjau besar (≥ 3/4 layar) + tombol "Buka di Tab Baru" —
-   konsisten dengan pratinjau Operator Berkas (docPreviewInner di 08-boot). */
+  /* v2.1.0: label via docLabelOf — mendukung arsip jenis lama (baca-saja) */
   _openDocCtx = { uid: me().id, k: k };
-  openDocModalAsync(f, t.label); /* v1.8.0: pratinjau on-demand */
+  openDocModalAsync(f, docLabelOf(k)); /* v1.8.0: pratinjau on-demand */
 }
 
 /* ---------- Pelamar: Lowongan ---------- */
@@ -914,7 +784,7 @@ function openDetailLowongan(id){
       '<div class="k">Periode Rekrutmen</div><div class="v">' + esc((DB.periode.find(function(p){ return p.id === lo.periodeId; }) || {}).nama || '-') + '</div>' +
       '<div class="k">Kualifikasi</div><div class="v">' + esc(lo.kualifikasi) + '</div>' +
       '<div class="k">Persyaratan Formasi</div><div class="v">' + (certBadges(lo) || '<span class="muted">—</span>') + '</div>' +
-      '<div class="k">Dokumen Khusus</div><div class="v">' + (lo.jalur === JALUR_PKD ? 'Surat Kesediaan PKD & Surat Bebas Ikatan Kontrak — template dapat diunduh di menu Dokumen' : '<span class="muted">—</span>') + '</div></div>' +
+      '<div class="k">Dokumen Wajib</div><div class="v">Lima dokumen standar SIREK — ketentuan lengkap di menu <b>Dokumen</b></div></div>' +
       (st.key === 'buka' && lo.deadline ? loScheduleChip(lo) : '') +
       (tertahan ? periodeLimitCallout(lowonganOf(sudah)) : '') +
       '<h4 class="mt-16 mb-8 h-font">Deskripsi</h4><p class="small muted">' + esc(lo.deskripsi) + '</p>' +
@@ -1389,7 +1259,9 @@ function panduanView(){
     return '<div class="pdg-step">' + I(s.icon) + '<h5>' + s.label + '</h5><p>' + s.desc + '</p></div>';
   }).join('');
   var docsRows = DOC_TYPES.map(function(d){
-    return '<tr><td>' + esc(d.label) + '</td><td style="width:120px">' + (d.req ? '<span class="badge b-dan">Wajib</span>' : '<span class="badge b-gray">Opsional</span>') + '</td></tr>';
+    return '<tr><td>' + esc(d.label) + '<div class="tiny muted">' + esc(d.isi) + '</div></td>' +
+      '<td style="width:150px">' + (d.kind === 'img' ? 'JPG/JPEG/PNG · 50–200 KB' : 'PDF · maks. 100 KB') + '</td>' +
+      '<td style="width:90px">' + (d.req ? '<span class="badge b-dan">Wajib</span>' : '<span class="badge b-gray">Opsional</span>') + '</td></tr>';
   }).join('');
   var stRows =
     '<tr><td><span class="badge b-gray">menunggu</span></td><td>Dokumen sudah diunggah dan menunggu diperiksa operator.</td></tr>' +
@@ -1409,9 +1281,9 @@ function panduanView(){
 
     acc(1, 'Persiapan Sebelum Mendaftar', ul([
       '<b> Satu alamat email aktif</b> — seluruh notifikasi (jadwal, hasil verifikasi, pengumuman) dikirim melalui notifikasi akun yang terhubung dengan email Anda.',
-      '<b>Pindai dokumen</b> menjadi berkas digital: dokumen persyaratan wajib <b>PDF</b>, foto pelamar wajib <b>JPG/JPEG/PNG</b>, jelas tidak terpotong, ukuran <b>100\u2013250 KB</b> untuk dokumen dan <b>300\u2013500 KB</b> untuk foto (unggahan di luar rentang ditolak sistem).',
+      '<b>Siapkan 5 dokumen standar</b> — Surat Lamaran; gabungan KTP + NPWP + Kartu Keluarga; gabungan Ijazah + Transkrip + STR; gabungan CV + Sertifikat + Pengalaman Kerja; dan Pasfoto latar biru 4 x 6 cm. Empat dokumen pertama wajib <b>PDF maksimal 100 KB</b> (sudah digabung menjadi satu file sesuai urutan), pasfoto wajib <b>JPG/JPEG/PNG 50\u2013200 KB</b> dengan wajah jelas. Unggahan di luar ketentuan ditolak sistem.',
       '<b>Baca persyaratan lowongan</b> di menu <b>Lowongan</b> — perhatikan kuota, kualifikasi pendidikan, batas usia, dan <b>tenggat (deadline)</b> pendaftaran.',
-      'Pelamar nakes (perawat, analis, apoteker, dll.): pastikan <b>STR aktif</b> dan siapkan sertifikat pelatihan pendukung (BHD, PPI, dan sejenisnya).'
+      'Pelamar nakes (perawat, analis, apoteker, dll.): pastikan <b>STR aktif</b> dan masukkan bersama Ijazah dan Transkrip dalam berkas gabungan; sertifikat pelatihan pendukung (BHD, PPI, dan sejenisnya) dimasukkan bersama CV.'
     ]), true) +
 
     acc(2, 'Membuat Akun & Masuk', ul([

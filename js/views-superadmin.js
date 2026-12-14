@@ -517,50 +517,14 @@ function userDelete(id){
 }
 
 /* ---------- Admin: Lowongan ---------- */
-/* Unggah template dokumen PKD (PDF/DOC/JPG/PNG, maks 2 MB)
-   v1.6.1 KONFIRMASI JUJUR (akar keluhan produksi "sudah diunggah panitia tetapi
-   pelamar membaca 'Template belum diunggah panitia'"): sebelumnya toast sukses
-   tampil SEKETIKA setelah saveDB() — padahal push ke database pusat baru
-   berjalan 500 ms kemudian dan BISA gagal (koneksi terputus, rate limit, server
-   sibuk). Bila superadmin menutup tab sebelum push selesai, template hanya
-   pernah ada di memori browser panitia → pelamar tidak pernah melihatnya.
-   Kini: toast sukses HANYA setelah SirekSync.flush() mengonfirmasi database
-   pusat benar-benar menerima baris templates; kegagalan dilaporkan eksplisit
-   dan sistem tetap mengulang otomatis tiap 30 detik selama tab terbuka. */
-function handleTplUpload(input, key){
-  var file = input.files && input.files[0];
-  if(!file) return;
-  if(file.size > 2*1024*1024){ toast('Ukuran template maksimal 2 MB.', 'err'); input.value=''; return; }
-  var okType = /\.(pdf|doc|docx|jpg|jpeg|png)$/i.test(file.name) || /^image\/(jpeg|png)/.test(file.type) || file.type === 'application/pdf' || /msword|officedocument/.test(file.type);
-  if(!okType){ toast('Format template: PDF, DOC/DOCX, JPG, atau PNG.', 'err'); input.value=''; return; }
-  var reader = new FileReader();
-  reader.onload = function(){
-    DB.templates = DB.templates || {};
-    DB.templates[key] = { name:file.name, mime:file.type || 'application/octet-stream', size:file.size, data:reader.result, uploadedAt:now() };
-    audit(me().id,'UPLOAD_TEMPLATE', key, file.name + ' (' + (file.size/1024).toFixed(0) + ' KB)');
-    saveDB(); render();
-    var label = (DOC_TYPES.find(function(t){ return t.key === key; }) || {}).label || key;
-    toast('Mengirim template ke server pusat…', 'info');
-    var syn = window.SirekSync;
-    if(!(syn && syn.flush)){
-      toast('Template tersimpan.', 'ok'); return;
-    }
-    syn.flush().then(function(okPush){
-      render(); /* segarkan badge status sinkronisasi (Menyinkronkan… → Tersinkron/Gagal) */
-      if(okPush) toast('Template "' + label + '" tersimpan di server pusat — pelamar dapat mengunduhnya di menu Dokumen.', 'ok');
-      else toast('Template BELUM terkirim ke server pusat. Sistem mengulang otomatis — jangan tutup tab ini, pastikan koneksi stabil, lalu buka kembali menu Dokumen pelamar untuk memastikan.', 'err');
-    }).catch(function(){
-      render();
-      toast('Server pusat tidak dapat dihubungi — template baru tersimpan di perangkat ini dan akan terkirim otomatis saat koneksi pulih. Jangan tutup tab ini.', 'warn');
-    });
-  };
-  reader.onerror = function(){ toast('Gagal membaca berkas.', 'err'); };
-  reader.readAsDataURL(file);
-}
+/* v2.1.0 RESTRUKTURISASI DOKUMEN: unggahan template panitia (handleTplUpload)
+   DIHAPUS — standar dokumen 5 kategori tidak memakai template. Baris templates
+   historis tetap tersimpan di database sebagai arsip; lapisan sinkronisasi
+   tidak diubah. */
 /* ---------- v1.5.0: Kelola Periode Rekrutmen (superadmin) ----------
    Sumber kebenaran pembatasan satu lamaran per periode — ditetapkan di sini,
    BUKAN tanggal pembuatan lowongan. Hanya SATU periode aktif (dijaga pula
-   oleh uniq_periode_aktif di database Neon). */
+   oleh uniq_periode_aktif di database). */
 function periodeManagerHTML(){
   var list = (DB.periode || []).slice().sort(function(a,b){ return String(b.nama).localeCompare(String(a.nama)); });
   var aktif = list.find(function(p){ return p.aktif; });
@@ -748,33 +712,11 @@ function lowonganAdminView(){
         '<button class="btn btn-out-dan btn-sm" data-action="lo-del" data-id="' + lo.id + '">' + I('trash') + ' Hapus</button></div>' +
       '</div></div>';
     }).join('') + '</div>' :
-    '<div class="card">' + emptyState('brief','Belum ada lowongan','Buka lowongan pertama untuk memulai rekrutmen.','') + '</div>') +
-    '<div class="card mt-16"><div class="card-h"><div><h3 class="h-font">Template Dokumen untuk Pelamar</h3><div class="ch-desc">Unggah template di sini; pelamar mengunduhnya di menu Dokumen, mengisi &amp; menandatangani, lalu mengunggahnya kembali sebagai berkas. Dua slot pertama untuk Jalur Penugasan Khusus Daerah; slot ketiga adalah Surat Pernyataan Keaslian Dokumen &amp; Bersedia Ditempatkan (wajib untuk semua pelamar). Pastikan status &quot;Tersinkron&quot; tampil — template baru aktif untuk pelamar setelah terkirim ke server pusat.</div></div></div><div class="card-b">' +
-    TPL_ORDER.map(function(k){ return DOC_TYPES.find(function(t){ return t.key === k; }); })
-    .filter(function(t){ return t && t.tpl; }).map(function(t){
-      var tpl = (DB.templates || {})[t.key];
-      /* v1.6.1: status sinkronisasi per template — superadmin langsung melihat
-         bila unggahan belum sampai ke database pusat (dulu diam-diam hanya di
-         browser panitia sehingga pelamar membaca "Template belum diunggah"). */
-      var st = (window.SirekSync && window.SirekSync.status) || {};
-      /* v1.8.1: metadata terdaftar tetapi berkas kosong di pusat (has_file=false)
-         — badge bahaya pengganti "Tersinkron" agar panitia langsung unggah ulang */
-      var noFile = tpl && tpl.hasFile === false;
-      var syncBadge = tpl ? (noFile
-        ? ' <span class="badge b-dan">' + I('alert') + ' Berkas kosong di pusat — unggah ulang template ini</span>'
-        : (st.status === 'error'
-        ? ' <span class="badge b-dan">' + I('alert') + ' Sinkron ke pusat gagal — cek koneksi</span>'
-        : (st.pending > 0 ? ' <span class="badge b-gray">Menyinkronkan ke pusat…</span>' : ' <span class="badge b-ok">' + I('checkc') + ' Tersinkron</span>'))) : '';
-      return '<div class="doc-item">' +
-        '<div class="doc-ico">' + I('file') + '</div>' +
-        '<div class="doc-info"><div class="doc-name">' + t.label + '</div>' +
-        '<div class="doc-meta">' + (tpl ? esc(tpl.name) + ' · ' + (tpl.size/1024).toFixed(0) + ' KB · ' + fmtDate(tpl.uploadedAt) + syncBadge : 'Belum ada template — pelamar belum bisa mengunduh sampai template diunggah') + '</div></div>' +
-        (tpl && !noFile ? '<button class="btn btn-ghost btn-sm" data-action="tpl-preview" data-k="' + t.key + '">' + I('eye') + ' Pratinjau</button>' +
-               '<button class="btn btn-ghost btn-sm" data-action="dl-template" data-k="' + t.key + '">' + I('download') + ' Unduh</button>' +
-               '<button class="btn btn-out-dan btn-sm" data-action="tpl-del" data-k="' + t.key + '">' + I('trash') + '</button>' : '') +
-        '<label class="btn btn-out btn-sm" style="cursor:pointer">' + I('upload') + ' ' + (tpl ? 'Ganti Template' : 'Unggah Template') + '<input type="file" accept=".pdf,.doc,.docx,.jpg,.jpeg,.png" style="display:none" data-tpl-upload="' + t.key + '"></label>' +
-      '</div>';
-    }).join('') + '</div></div>';
+    '<div class="card">' + emptyState('brief','Belum ada lowongan','Buka lowongan pertama untuk memulai rekrutmen.','') + '</div>');
+    /* v2.1.0: kartu "Template Dokumen untuk Pelamar" DIHAPUS — standar dokumen
+       5 kategori tidak memakai template panitia (slot pkd-sedia/pkd-kontrak/sp
+       tidak lagi dipersyaratkan). Baris templates historis tetap tersimpan di
+       database sebagai arsip dan tidak ditampilkan di alur aktif. */
   return html;
 }
 function lowonganModal(existingId){
@@ -1273,15 +1215,27 @@ function plKV(rows){
   return '<div class="kv">' + rows.map(function(r){ return '<div class="k">' + r[0] + '</div><div class="v">' + (r[1] === null || r[1] === undefined || r[1] === '' ? '<span class="muted">—</span>' : r[1]) + '</div>'; }).join('') + '</div>';
 }
 function plDocRow(uid_, k){
-  var t = DOC_TYPES.find(function(x){ return x.key === k; });
+  var t = docTypeOf(k);
   var f = (DB.files[uid_] || {})[k];
-  if(!f) return '<div class="doc-item"><div class="doc-ico">' + I('file') + '</div><div class="doc-info"><div class="doc-name">' + esc(t ? t.label : k) + '</div><div class="doc-meta">Belum diunggah</div></div><span class="badge b-gray">Tidak Ada</span></div>';
+  if(!f) return '<div class="doc-item"><div class="doc-ico">' + I('file') + '</div><div class="doc-info"><div class="doc-name">' + esc(docLabelOf(k)) + '</div><div class="doc-meta">Belum diunggah</div></div><span class="badge b-gray">Tidak Ada</span></div>';
   var lams = DB.lamaran.filter(function(l){ return l.pelamarId === uid_; });
   var ver = null;
   lams.forEach(function(l){ var d = (l.berkas.docs||{})[k]; if(d && d.status === 'valid') ver = 'valid'; if(d && d.status === 'perlu_perbaikan' && ver !== 'valid') ver = 'perlu_perbaikan'; });
-  return '<div class="doc-item"><div class="doc-ico">' + I('file') + '</div><div class="doc-info"><div class="doc-name">' + esc(t ? t.label : k) + '</div><div class="doc-meta">' + esc(f.name || '-') + ' · ' + ((f.size||0)/1024).toFixed(0) + ' KB · ' + fmtDate(f.uploadedAt) + '</div></div>' +
+  return '<div class="doc-item"><div class="doc-ico">' + I('file') + '</div><div class="doc-info"><div class="doc-name">' + esc(docLabelOf(k)) + '</div><div class="doc-meta">' + esc(f.name || '-') + ' · ' + ((f.size||0)/1024).toFixed(0) + ' KB · ' + fmtDate(f.uploadedAt) + '</div></div>' +
     (ver === 'valid' ? '<span class="badge b-ok">Valid</span>' : ver === 'perlu_perbaikan' ? '<span class="badge b-dan">Perlu Perbaikan</span>' : '<span class="badge b-info">Terunggah</span>') +
     '<button class="btn btn-out btn-sm" data-action="pl-view-doc" data-id="' + uid_ + '" data-k="' + k + '">' + I('eye') + ' Lihat</button></div>';
+}
+/* v2.1.0: blok dokumen detail pelamar — 5 kategori resmi + arsip jenis lama
+   (read-only). Dipakai openPelamarDetail & ppOpenDetail agar konsisten. */
+function saDocsHTML(uid_){
+  var files = DB.files[uid_] || {};
+  var html = DOC_TYPES.map(function(t){ return plDocRow(uid_, t.key); }).join('');
+  var arsip = DOC_ARSIP_KEYS.filter(function(k){ return files[k]; });
+  if(arsip.length){
+    html += '<div class="mt-12 pt-8" style="border-top:1px dashed var(--border)"><div class="small h-font mb-8">' + I('archive') + ' Arsip Jenis Lama (read-only)</div>' +
+      arsip.map(function(k){ return plDocRow(uid_, k); }).join('') + '</div>';
+  }
+  return html;
 }
 function openPelamarDetail(uid_){
   var u = DB.users.find(function(x){ return x.id === uid_; });
@@ -1310,7 +1264,7 @@ function openPelamarDetail(uid_){
       (bs === 'ditolak' && l.berkas.note ? '<div class="tiny" style="color:var(--danger)">Catatan: ' + esc(l.berkas.note) + '</div>' : '') + '</div>' +
       badge(bs || 'menunggu') + '</div>';
   }).join('') : '<span class="muted">Belum ada pengajuan lamaran.</span>';
-  var docsHTML = DOC_TYPES.filter(function(t){ return !t.tpl; }).map(function(t){ return plDocRow(uid_, t.key); }).join('');
+  var docsHTML = saDocsHTML(uid_);
   openModal({ title:'Detail Pelamar', wide:true,
     body:
       '<div class="row" style="gap:16px;align-items:flex-start;margin-bottom:16px">' + foto +
@@ -1338,15 +1292,15 @@ function openPelamarDetail(uid_){
 function viewDocPelamar(uid_, k){
   var f = (DB.files[uid_] || {})[k];
   if(!f){ toast('Dokumen belum diunggah.', 'warn'); return; }
-  var t = DOC_TYPES.find(function(x){ return x.key === k; });
   var owner = DB.users.find(function(x){ return x.id === uid_; });
   /* v1.7.8: pratinjau Superadmin memakai modal .doc yang SAMA dengan Operator
      Berkas/Pelamar (docPreviewInner di 08-boot): 3/4+ layar per device
      (±94vw×92vh; mobile penuh) + tombol "Buka di Tab Baru" (Blob URL via
      _openDocCtx — dataURL tidak diletakkan di atribut DOM). */
   _openDocCtx = { uid: uid_, k: k };
+  /* v2.1.0: docLabelOf — label resmi 5 kategori + arsip jenis lama */
   /* v1.8.0: pratinjau on-demand (GET /api/file) */
-  openDocModalAsync(f, (t ? t.label : k) + ' — ' + (owner ? owner.name : uid_));
+  openDocModalAsync(f, docLabelOf(k) + ' — ' + (owner ? owner.name : uid_));
 }
 function plFotoZoom(uid_){
   var u = DB.users.find(function(x){ return x.id === uid_; });
@@ -1420,6 +1374,7 @@ function ppJoinRows(){
     var pendLast = pend.length ? pend[pend.length - 1] : null;
     var peng = Array.isArray(p.pengalaman) ? p.pengalaman : [];
     var docs = DB.files[u.id] || {};
+    /* v2.1.0: kelengkapan dihitung dari 5 kategori resmi saja */
     var docKeys = DOC_TYPES.filter(function(t){ return docs[t.key]; }).map(function(t){ return t.key; });
     var lams = DB.lamaran.filter(function(l){ return l.pelamarId === u.id; });
     var lUtama = lams.length ? lams[lams.length - 1] : null;
@@ -1535,7 +1490,7 @@ function profilPelamarView(){
         '<td class="small">' + esc(r.pendLast ? r.pendLast.institusi : '—') + '</td>' +
         '<td>' + ppPendStBadge(r.pendLast) + '</td>' +
         '<td class="small" style="max-width:180px">' + esc(r.peng.length ? (r.peng[r.peng.length-1].pos + ' — ' + r.peng[r.peng.length-1].inst) : '—') + '</td>' +
-        '<td class="small td-nowrap">' + r.docCount + ' / ' + DOC_TYPES.filter(function(t){ return !t.tpl; }).length + '</td>' +
+        '<td class="small td-nowrap">' + r.docCount + ' / ' + DOC_TYPES.length + '</td>' +
         '<td class="small td-nowrap">' + fmtDate(r.u.createdAt) + '</td>' +
         '<td class="small td-nowrap">' + esc(upd) + '</td>' +
         '<td>' + (r.biodataOk ? '<span class="badge b-ok">Lengkap</span>' : '<span class="badge b-warn">Kurang</span>') + '</td>' +
@@ -1568,7 +1523,7 @@ function ppOpenDetail(id){
     (peng.length ? plKV(peng.map(function(r){ return ['Pengalaman', esc(r.pos) + ' — ' + esc(r.inst) + ' (' + esc(r.tahun||'-') + ')']; })) : '') +
     (org.length ? plKV(org.map(function(r){ return ['Organisasi', esc(r.nama) + ' — ' + esc(r.pos) + ' (' + esc(r.tahun||'-') + ')']; })) : '')
     : '<span class="muted">Belum ada data pekerjaan/organisasi.</span>';
-  var docsHTML = DOC_TYPES.filter(function(t){ return !t.tpl; }).map(function(t){ return plDocRow(id, t.key); }).join('');
+  var docsHTML = saDocsHTML(id);
   var riwayatHTML = lams.length ? lams.map(function(l){
     var lo = lowonganOf(l);
     var bs = l.berkas && l.berkas.status;
@@ -1592,7 +1547,7 @@ function ppOpenDetail(id){
       plKV([['Alamat KTP', g(p.alamat)], ['Alamat Domisili', g(p.domisili)]]) +
       '<h4 class="h-font mt-16 mb-8">' + I('book') + ' Pendidikan Terakhir & Riwayat</h4>' + pendHTML +
       '<h4 class="h-font mt-16 mb-8">' + I('brief') + ' Pekerjaan & Organisasi</h4>' + kerjaHTML +
-      '<h4 class="h-font mt-16 mb-8">' + I('folder') + ' Dokumen Pendukung (' + DOC_TYPES.filter(function(t){ return !t.tpl && (DB.files[id]||{})[t.key]; }).length + ' dari ' + DOC_TYPES.filter(function(t){ return !t.tpl; }).length + ' terunggah)</h4>' +
+      '<h4 class="h-font mt-16 mb-8">' + I('folder') + ' Dokumen Persyaratan (' + DOC_TYPES.filter(function(t){ return (DB.files[id]||{})[t.key]; }).length + ' dari ' + DOC_TYPES.length + ' terunggah)</h4>' +
       '<div class="small muted mb-8">Dokumen hanya dapat dilihat/diunduh melalui hak akses aplikasi (Superadmin/staf berwenang).</div>' + docsHTML +
       '<h4 class="h-font mt-16 mb-8">' + I('lock') + ' Informasi Akun</h4>' +
       plKV([['ID Akun', g(u.id)], ['Email', g(u.email)], ['Role', userRoles(u).map(function(r){ return ROLES[r] ? ROLES[r].label : r; }).join(', ')],
@@ -1674,10 +1629,12 @@ function docMonitorView(){
   html += '<div class="callout ' + ((sum.fileTidakAda || 0) + (sum.gagalDiakses || 0) + (sum.metadataBermasalah || 0) > 0 ? 'warn' : 'info') + ' mb-16">' + I('info') + '<div>' +
     'Total berkas tercatat: <b>' + (sum.total || 0) + '</b> · dapat dipulihkan dari arsip: <b>' + (sum.dapatDipulihkan || 0) + '</b>. ' +
     'Isi dokumen disimpan di database pusat (kolom files.data); baris "File Tidak Ditemukan" berarti metadata ada tetapi isinya tidak — pulihkan dari arsip bila tersedia, atau minta pemilik akun mengunggah ulang hanya berkas yang benar-benar hilang.</div></div>';
-  /* ---- v1.10.0: kondisi TEMPLATE DOKUMEN ---- */
+  /* ---- v1.10.0: kondisi TEMPLATE DOKUMEN — kini ARSIP (v2.1.0) ----
+     Alur template panitia dihapus dari standar 5 kategori; baris historis
+     tetap dipantau di sini sebagai arsip (read-only, tanpa aksi unggah). */
   var tplD = d.templates || { summary: { total: 0, normal: 0, fileTidakAda: 0, perluPeriksa: 0 }, items: [] };
-  html += '<div class="card mb-16"><div class="card-h"><h3 class="h-font">Template Dokumen Pelamar</h3><span class="tiny muted">' +
-    tplD.summary.normal + '/' + tplD.summary.total + ' berkas tersedia · ' + tplD.summary.fileTidakAda + ' kosong di pusat</span></div><div class="card-b">' +
+  html += '<div class="card mb-16"><div class="card-h"><h3 class="h-font">Arsip Template Dokumen (alur lama)</h3><span class="tiny muted">' +
+    tplD.summary.total + ' baris historis · ' + tplD.summary.normal + ' berkas tersedia · ' + tplD.summary.fileTidakAda + ' kosong di pusat</span></div><div class="card-b">' +
     (tplD.items.length ? '<div class="table-wrap"><table class="tbl"><thead><tr><th>Kunci</th><th>Nama Berkas</th><th>Format</th><th>Ukuran</th><th>Penyimpanan</th><th>Diunggah</th><th>Keterangan</th><th></th></tr></thead><tbody>' +
       tplD.items.map(function(x){
         return '<tr><td><span class="badge b-gray">' + esc(x.key) + '</span></td><td>' + esc(x.name) + '</td><td class="tiny">' + esc(x.mime) + '</td>' +
@@ -1685,9 +1642,9 @@ function docMonitorView(){
           '<td>' + (x.hasData ? '<span class="badge b-ok">Isi ada</span>' : '<span class="badge b-dan">Isi hilang</span>') + '</td>' +
           '<td class="tiny muted">' + (x.uploadedAt ? esc(fmtDT(x.uploadedAt)) : '-') + '</td>' +
           '<td style="max-width:260px" class="tiny muted">' + esc((x.issues || []).join('; ') || '-') + '</td>' +
-          '<td>' + (x.hasData ? '<button class="btn btn-out btn-sm" data-action="tpl-preview" data-k="' + esc(x.key) + '">' + I('eye') + ' Pratinjau</button>' : '<span class="tiny muted">unggah ulang di Distribusi Berkas</span>') + '</td></tr>';
+          '<td><span class="badge b-gray">Arsip — tidak dipakai standar 5 kategori</span></td></tr>';
       }).join('') + '</tbody></table></div>'
-    : '<div class="small muted">Belum ada template yang pernah diunggah.</div>') +
+    : '<div class="small muted">Tidak ada template historis.</div>') +
     '</div></div>';
   /* ---- tabel arsip yang dapat dipulihkan ---- */
   if((d.recycle || []).length){

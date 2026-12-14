@@ -501,6 +501,18 @@ function bucketOfPath(p){ if (!p) return null; if (p.indexOf('templates/') === 0
 function storageUpload(bucket, path, blob, contentType){
   return sb.storage.from(bucket).upload(path, blob, { contentType: contentType || 'application/octet-stream', upsert: true, cacheControl: '3600' });
 }
+/* v2.1.0 STANDAR NAMA BERKAS (ketentuan E.3) — pemetaan document_type ke nama
+   berkas standar; jenis di luar daftar (arsip historis) disanitasi. */
+var DOC_STORAGE_NAMES = {
+  'surat_lamaran': 'surat-lamaran',
+  'identitas_ktp_npwp_kk': 'identitas-ktp-npwp-kk',
+  'pendidikan_ijazah_transkrip_str': 'pendidikan-ijazah-transkrip-str',
+  'cv_sertifikat_pengalaman': 'cv-sertifikat-pengalaman',
+  'pasfoto': 'pasfoto'
+};
+function docStorageName(k){
+  return DOC_STORAGE_NAMES[k] || String(k).replace(/[^a-z0-9-]+/gi, '-').replace(/^-+|-+$/g, '').toLowerCase() || 'dokumen';
+}
 function storageSigned(bucket, path, ttl){
   return sb.storage.from(bucket).createSignedUrl(path, ttl || SIGNED_TTL);
 }
@@ -613,7 +625,14 @@ function pushFilesJob(r){
   if (!parts || !parts.base64) return Promise.reject(new Error('FILE_VALIDATION: Berkas tidak terbaca — unggah ulang berkas yang sah.'));
   var mime = parts.mime;
   var blob = b64ToBlob(parts.base64, mime);
-  var path = 'pelamar/' + r.user_id + '/umum/' + r.key + '-' + Date.now().toString(36) + '.' + extOf(f.name, mime);
+  /* v2.1.0 STANDAR NAMA & LOKASI STORAGE (ketentuan E): satu bucket privat
+     dokumen-pelamar, folder per user_id (BUKAN NIK), nama berkas standar yang
+     konsisten dan mudah ditelusuri, stempel waktu mencegah benturan nama:
+       pelamar/<user_id>/umum/<nama-standar>-<stempel>.<ext>
+     Dokumen diunggah sebelum pengajuan ada, sehingga pengikatan ke pengajuan
+     dilakukan pada metadata verifikasi (lamaran.berkas.docs) — tanpa
+     menduplikasi berkas per pengajuan. */
+  var path = 'pelamar/' + r.user_id + '/umum/' + docStorageName(r.key) + '-' + Date.now().toString(36) + '.' + extOf(f.name, mime);
   /* Checksum SHA-256 isi byte nyata (parity validateFileWrite v1.10.2) */
   var checksumP = blob.arrayBuffer().then(function (buf) {
     return crypto.subtle.digest('SHA-256', buf).then(function (hash) {

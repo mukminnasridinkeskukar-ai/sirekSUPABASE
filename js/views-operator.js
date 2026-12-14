@@ -71,7 +71,8 @@ function operatorRow(l){
   var u2 = DB.users.find(function(x){ return x.id === l.pelamarId; });
   var lo = lowonganOf(l);
   var files = DB.files[l.pelamarId] || {};
-  var need = DOC_TYPES.filter(function(t){ return t.req || (t.nakes && lo && lo.nakes) || (t.pkd && lo && lo.jalur === JALUR_PKD); });
+  /* v2.1.0: kelengkapan dihitung dari 5 kategori resmi (semuanya wajib) */
+  var need = DOC_TYPES.filter(function(t){ return t.req; });
   var have = need.filter(function(t){ return files[t.key]; }).length;
   /* v1.9.0 UBAC: kolom Kode & Unit/Penempatan — identitas unit tampil pada
      seluruh tahapan (sumber = relasi lamaran → lowongan) */
@@ -110,8 +111,9 @@ function reviewDraftOf(l){
   var lo = lowonganOf(l), files = DB.files[l.pelamarId] || {};
   if(!_reviewDrafts[l.id]){
     var docs = {};
+    /* v2.1.0: slot verifikasi hanya untuk 5 kategori resmi. Jenis lama pada
+       l.berkas.docs historis TIDAK diubah — tampil read-only di bagian arsip. */
     DOC_TYPES.forEach(function(t){
-      if(!(t.req || (t.nakes && lo.nakes) || (t.pkd && lo.jalur === JALUR_PKD) || files[t.key])) return;
       var dd = (l.berkas.docs && l.berkas.docs[t.key]) || { status:'menunggu', note:null };
       docs[t.key] = { status: dd.status || 'menunggu', note: dd.note || '' };
     });
@@ -192,12 +194,34 @@ function reviewPageView(u, lamId){
       (reviewNextId() ? '<button class="btn btn-out" data-action="review-next">' + I('arrowR') + ' Lanjut ke Pelamar Berikutnya (' + reviewNextId() + ')</button>' : '') +
       '</div></div></div>' : '') +
     '<h4 class="h-font mb-8">' + I('folder') + ' Kelengkapan & Status Dokumen</h4><div class="card mb-16"><div class="card-b">' +
-    DOC_TYPES.filter(function(t){ return t.req || (t.nakes && lo.nakes) || (t.pkd && lo.jalur === JALUR_PKD) || files[t.key]; }).map(function(t){
+    /* v2.1.0: hanya 5 kategori resmi — slot verifikasi aktif */
+    DOC_TYPES.filter(function(t){ return t.req || files[t.key]; }).map(function(t){
       var f = files[t.key];
       var dd = d.docs[t.key] || { status:'menunggu', note:'' };
       if(!d.docs[t.key]) d.docs[t.key] = dd;
-      return reviewDocRow(t, f, dd, lo, t.req || (t.nakes && lo.nakes));
-    }).join('') + '</div></div>' +
+      return reviewDocRow(t, f, dd, lo, !!t.req);
+    }).join('') +
+    /* v2.1.0: arsip jenis lama — read-only (status + catatan historis tetap
+       terlihat; tidak ada slot unggah/verifikasi untuk jenis lama) */
+    (function(){
+      var seen = {};
+      var legacy = [];
+      Object.keys(files || {}).forEach(function(k){ if(!docTypeOf(k) && !seen[k]){ seen[k] = 1; legacy.push(k); } });
+      Object.keys((l.berkas.docs)||{}).forEach(function(k){ if(!docTypeOf(k) && !seen[k]){ seen[k] = 1; legacy.push(k); } });
+      if(!legacy.length) return '';
+      return '<div class="mt-12 pt-8" style="border-top:1px dashed var(--border)"><div class="small h-font mb-8">' + I('archive') + ' Arsip Jenis Lama (read-only)</div>' +
+        legacy.map(function(k){
+          var f = files[k] || null;
+          var dd = (l.berkas.docs||{})[k] || {};
+          var st = dd.status ? '<span class="badge ' + (dd.status === 'valid' ? 'b-ok' : dd.status === 'perlu_perbaikan' ? 'b-dan' : 'b-info') + '">' + esc(dd.status) + '</span>' : '<span class="badge b-gray">arsip</span>';
+          return '<div class="doc-item" style="padding:10px 12px"><div class="doc-ico">' + I('file') + '</div>' +
+            '<div class="doc-info"><div class="doc-name">' + esc(docLabelOf(k)) + '</div>' +
+            '<div class="doc-meta">' + (f ? esc(f.name || '-') + ' · ' + ((f.size||0)/1024).toFixed(0) + ' KB' : 'Metadata verifikasi historis tanpa berkas') + '</div>' +
+            (dd.note ? '<div class="doc-note">' + I('alert') + ' ' + esc(dd.note) + '</div>' : '') + '</div>' + st +
+            (f ? '<button class="btn btn-ghost btn-sm" data-action="view-doc-op" data-k="' + k + '" title="Pratinjau arsip">' + I('eye') + ' Pratinjau</button>' : '') +
+            '</div>';
+        }).join('') + '</div>';
+    })() + '</div></div>' +
     '<div class="card mb-16"><div class="card-h"><h3 class="h-font">Catatan Umum untuk Pelamar</h3></div><div class="card-b">' +
     '<textarea class="textarea" id="rv-note" data-review-note="1" style="min-height:70px" placeholder="Catatan umum verifikasi (opsional) — tampil bersama status berkas pelamar…">' + esc(d.noteUmum||'') + '</textarea>' +
     '<div class="tiny muted mt-4">Catatan ini otomatis ikut tersimpan ketika verifikasi diselesaikan.</div></div></div>' +

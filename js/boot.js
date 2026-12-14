@@ -178,9 +178,9 @@ function viewDocOp(k){
   if(!l) return;
   var f = (DB.files[l.pelamarId] || {})[k];
   if(!f){ toast('Berkas tidak diunggah oleh pelamar.', 'warn'); return; }
-  var t = DOC_TYPES.find(function(x){ return x.key === k; });
+  /* v2.1.0: docLabelOf — label resmi 5 kategori + arsip jenis lama */
   _openDocCtx = { uid: l.pelamarId, k: k };
-  openDocModalAsync(f, t.label + ' — ' + l.id); /* v1.8.0: on-demand */
+  openDocModalAsync(f, docLabelOf(k) + ' — ' + l.id); /* v1.8.0: on-demand */
 }
 
 /* ---------- v1.7.8: daftar + pratinjau dokumen peserta (Tim Penguji & Tim Wawancara) ----------
@@ -215,10 +215,9 @@ function stafViewDoc(lamId, k){
   if(!l) return;
   var f = (DB.files[l.pelamarId] || {})[k];
   if(!f){ toast('Berkas tidak diunggah oleh pelamar.', 'warn'); return; }
-  var t = DOC_TYPES.find(function(x){ return x.key === k; });
   var u2 = DB.users.find(function(x){ return x.id === l.pelamarId; });
   _openDocCtx = { uid: l.pelamarId, k: k };
-  openDocModalAsync(f, t.label + ' — ' + (u2 ? u2.name : l.id)); /* v1.8.0: on-demand */
+  openDocModalAsync(f, docLabelOf(k) + ' — ' + (u2 ? u2.name : l.id)); /* v1.8.0: on-demand */
 }
 
 /* ---------- Broadcast ---------- */
@@ -616,33 +615,10 @@ function qRestoreJSON(){
           myLamaran().forEach(function(l){ if(l.berkas.docs && l.berkas.docs[k]) l.berkas.docs[k] = {status:'menunggu', note:null}; });
           audit(me().id,'HAPUS_DOKUMEN', k, 'Dokumen dihapus pelamar'); saveDB(); toast('Dokumen dihapus.', 'ok'); render();
         }, true); break;
-      case 'dl-template': unduhTemplate(k); break;
-      /* v1.10.0: pratinjau template untuk Superadmin — berkas asli diambil
-         dari GET /api/template (blob) → dataURL → modal pratinjau standar
-         (zoom/putar/halaman/unduh/tab baru). Tidak mengekspos kredensial;
-         modal memakai salinan memori, bukan URL publik. */
-      case 'tpl-preview': (function(){
-        var tplP = (DB.templates || {})[k];
-        var lblP = (DOC_TYPES.find(function(t){ return t.key === k; }) || {}).label || k;
-        if(tplP && typeof tplP.data === 'string' && tplP.data.indexOf('data:') === 0){ tplPreviewOpen(k, lblP, tplP.data); return; }
-        toast('Memuat pratinjau template…', 'info');
-        window.SirekSync.fetchAuthed('api/template?key=' + encodeURIComponent(k)).then(function(r){
-          if(!r.ok) throw new Error('Template tidak tersedia di server pusat (' + r.status + ').');
-          return r.blob();
-        }).then(function(bl){
-          var rd = new FileReader();
-          rd.onload = function(){ tplPreviewOpen(k, lblP, rd.result); };
-          rd.readAsDataURL(bl);
-        }).catch(function(er){ toast('Pratinjau gagal: ' + (er && er.message || 'coba lagi'), 'err'); });
-      })(); break;
-      /* v1.7.2: tarik ulang data dari server pusat saat kondisi sinkronisasi
-         error — pelamar tidak lagi terjebak status "belum diunggah" padahal
-         yang terjadi adalah kegagalan pengambilan data (kondisi jujur). */
-      case 'tpl-refresh': (function(){ toast('Menarik ulang data dari server pusat…', 'info'); window.SirekSync.pullNow().then(function(s){ render(); toast(s ? 'Data template diperbarui dari server pusat.' : 'Masih gagal mengambil data — periksa koneksi internet, lalu coba lagi.', s ? 'ok' : 'warn'); }); })(); break;
-      case 'tpl-del': confirmDialog('Hapus template?', 'Pelamar tidak dapat mengunduh template ini sampai diunggah ulang.', 'Hapus', function(){
-          delete DB.templates[k];
-          audit(me().id,'HAPUS_TEMPLATE', k, 'Template dihapus superadmin'); saveDB(); toast('Template dihapus.', 'ok'); render();
-        }, true); break;
+      /* v2.1.0: aksi template (dl-template/tpl-preview/tpl-refresh/tpl-del)
+         DIHAPUS dari alur aktif — standar dokumen 5 kategori tidak memakai
+         template panitia. Baris templates historis tetap tersimpan di database
+         sebagai arsip; baris arsip jenis lama tetap dapat dipratinjau. */
       case 'open-detail-lo': openDetailLowongan(id); break;
       case 'apply-lo': applyLowongan(id); break;
       case 'op-tab': window._opTab = el.getAttribute('data-t'); resetPage('verif'); render(); break;
@@ -787,8 +763,8 @@ function qRestoreJSON(){
   document.addEventListener('change', function(e){
     var inp = e.target.closest('[data-doc-upload]');
     if(inp){ handleDocUpload(inp, inp.getAttribute('data-doc-upload')); }
-    var tinp = e.target.closest('[data-tpl-upload]');
-    if(tinp){ handleTplUpload(tinp, tinp.getAttribute('data-tpl-upload')); }
+    /* v2.1.0: input data-tpl-upload dihapus — alur template panitia tidak lagi
+       ada pada standar dokumen 5 kategori. */
     /* v1.8.2: draft verifikasi — pilihan keputusan memicu render (kolom alasan
        muncul), sisanya cukup dicatat ke draft TANPA render agar fokus input
        tidak hilang. Draft hidup di _reviewDrafts sehingga aman dari render()
