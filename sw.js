@@ -36,6 +36,10 @@
    kasus akun impor data lama) tidak lagi tampil sebagai "Email tidak
    terdaftar." — sekarang menyebut penyebab & solusi (skrip penautan akun).
    Perbaikan inti ada di sisi database: supabase/13-tautkan-akun-auth.sql. */
+/* v2.2.0: cache dinaikkan (v68 → v69) — FITUR MANAJEMEN DATA SUPERADMIN:
+   toolkit ekspor XLSX/CSV/PDF + wizard impor CSV massal + dashboard statistik
+   pada menu kelolaan Superadmin; ekspor/impor sepenuhnya sisi klien. Patch 16 &
+   17 tetap wajib dijalankan di database. */
 /* v2.1.2: cache dinaikkan (v67 → v68) — AUDIT STABILISASI: pengajuan lamaran
    menunggu konfirmasi server sebelum dinyatakan berhasil (ketentuan D),
    kegagalan push kini terlihat pengguna (toast sinkronisasi), trigger
@@ -56,7 +60,7 @@
        UNIQUE (race dua perangkat); (3) tombol dev "Reset Seluruh Data"
        dihapus; (4) teks validasi sandi 8 karakter diselaraskan.
    PATCH DATABASE WAJIB JALAN DULU: supabase/14-perbaikan-integritas.sql. */
-var CACHE = 'sirek-v68-supabase';
+var CACHE = 'sirek-v69-supabase';
 var SHELL = [
   './',
   './index.html',
@@ -72,6 +76,8 @@ var SHELL = [
   './js/views-penguji.js',
   './js/views-wawancara-kapdus.js',
   './js/views-superadmin.js',
+  './js/data-tools.js',
+  './js/data-tools-ui.js',
   './js/sync.js',
   './js/utils.js',
   './js/boot.js',

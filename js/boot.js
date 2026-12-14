@@ -710,6 +710,12 @@ function qRestoreJSON(){
       case 'pl-view-doc': viewDocPelamar(id, k); break;
       case 'pl-foto-zoom': plFotoZoom(id); break;
       case 'export-pelamar': exportPelamarXlsx(); break;
+      /* v2.2.0: ALAT MANAJEMEN DATA SUPERADMIN — ekspor (xlsx/csv/pdf), wizard
+         impor CSV massal, dan unduh template; registry per menu di DTUI */
+      case 'dt-export': DTUI.onExport(el.getAttribute('data-menu'), el.getAttribute('data-fmt')); break;
+      case 'dt-import': DTUI.onImport(el.getAttribute('data-menu')); break;
+      case 'dt-tpl': DTUI.onTemplate(el.getAttribute('data-menu')); break;
+      case 'sa-pelamar-add': saPelamarAddModal(); break;
       case 'pl-reset': window._plQ = ''; window._plPend = ''; window._plBio = ''; window._plPeriode = ''; window._plLo = ''; window._plStatus = ''; window._plSort = 'nama-asc'; window._plUnit = ''; resetPage('adm-pel'); render(); break;
       /* v1.7.0: menu PROFIL PELAMAR (superadmin) */
       case 'pp-detail': ppOpenDetail(id); break;

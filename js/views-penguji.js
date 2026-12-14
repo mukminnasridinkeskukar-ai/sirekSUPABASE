@@ -100,11 +100,29 @@ function bankView(){
         '<button class="btn btn-out btn-sm" data-action="q-template-csv">' + I('download') + ' Unduh Template CSV</button>' +
         '<button class="btn btn-out btn-sm" data-action="q-import-csv">' + I('upload') + ' Upload CSV</button>' +
         '<button class="btn btn-out btn-sm" data-action="q-export-csv">' + I('ext') + ' Ekspor CSV' + (F.prof ? ' (' + F.prof + ')' : '') + '</button>' +
+        /* v2.2.0: ekspor Excel & PDF mengikuti filter aktif (registry DTUI 'soal') */
+        '<button class="btn btn-ghost btn-sm" data-action="dt-export" data-menu="soal" data-fmt="xlsx">' + I('download') + ' Excel</button>' +
+        '<button class="btn btn-ghost btn-sm" data-action="dt-export" data-menu="soal" data-fmt="pdf">' + I('download') + ' PDF</button>' +
         '<button class="btn btn-out btn-sm" data-action="q-export-json">' + I('download') + ' Ekspor JSON (backup)</button>' +
         '<button class="btn btn-out btn-sm" data-action="q-restore-json">' + I('upload') + ' Restore JSON</button>' +
         '<button class="btn btn-pri" data-action="q-add">' + I('plus') + ' Tambah Soal</button></div>'
       : '<button class="btn btn-pri" data-action="q-add">' + I('plus') + ' Tambah Soal</button>') +
     '</div>' +
+    /* v2.2.0: statistik bank soal dari data aktual */
+    DT.statsSection(
+      [statCard('q-a', DB.questions.length, 'Total Soal', 'grid', 'si-teal', ''),
+       statCard('q-b', DB.questions.filter(function(q){ return q.nonaktif; }).length, 'Soal Nonaktif', 'x', 'si-dan', ''),
+       statCard('q-c', DB.questions.filter(function(q){ return !q.profKode && !q.lowonganId; }).length, 'Soal Umum', 'brief', 'si-info', ''),
+       statCard('q-d', DB.questions.filter(function(q){ return q.profKode || q.lowonganId; }).length, 'Soal Profesi/Lowongan', 'usercheck', 'si-purple', '')],
+      [{ title: 'Soal per Lingkup', sub: 'Umum + kode profesi (8 teratas)', html: DT.barChart((function(){
+          var m = { 'Umum': 0 };
+          DB.questions.forEach(function(q){ if(q.profKode){ var k = String(q.profKode).toUpperCase(); m[k] = (m[k]||0)+1; } else if(q.lowonganId){ m['(legacy)'] = (m['(legacy)']||0)+1; } else { m['Umum']++; } });
+          return Object.keys(m).sort(function(a,b){ return m[b]-m[a]; }).slice(0,9).map(function(k){ return { label: k, value: m[k] }; });
+        })()) },
+       { title: 'Tingkat Kesulitan', html: DT.donut([
+          { label: 'Mudah', value: DB.questions.filter(function(q){ return q.tingkat === 1; }).length },
+          { label: 'Sedang / default', value: DB.questions.filter(function(q){ return q.tingkat === 2 || !q.tingkat; }).length },
+          { label: 'Sulit', value: DB.questions.filter(function(q){ return q.tingkat === 3; }).length }]) }]) +
     '<div class="card mb-16"><div class="row wrap" style="gap:10px">' +
       '<select class="select" id="q-f-prof" style="width:auto">' +
       '<option value=""' + (!F.prof ? ' selected' : '') + '>Semua kategori</option>' +
@@ -313,67 +331,77 @@ function qTemplateCSV(){
 }
 
 function qImportModal(){
+  /* v2.2.0 REWRITE (endpoint mati): impor soal lama memanggil POST api/soal-import
+     — backend tersebut sudah tidak ada di arsitektur GitHub Pages + Supabase,
+     sehingga tombol selalu gagal. Kini sepenuhnya sisi klien: pratinjau, peta
+     kolom, validasi per baris, deteksi duplikat + strategi, lalu penyimpanan
+     per baris via RPC resmi server sirek_soal_upsert (laporan per baris). */
   if(!canDo(['superadmin'])){ toast('Hanya Superadmin yang dapat mengunggah soal via CSV.', 'err'); return; }
-  openModal({ title: 'Upload Soal Massal via CSV', wide:true,
-    body:
-      '<div class="callout info">' + I('info') + '<div><b>Format template resmi</b> — delimiter <b>;</b>, seluruh kolom dikutip, UTF-8:<div class="mono tiny mt-8">lowongan;pertanyaan;opsi_a;opsi_b;opsi_c;opsi_d;opsi_e;kunci</div>' +
-      'Unduh lewat tombol <b>Unduh Template CSV</b>, hapus baris <b>[CONTOH]</b>, lalu isi soal Anda. Kolom <b>lowongan</b> menerima <b>kode profesi</b> (mis. PRW-P, GIZ — bank khusus lintas unit) atau kode lowongan (legacy); kosongkan atau isi "umum" untuk soal umum. Kolom <b>tingkat</b> opsional: mudah/sedang/sulit (kosong = sedang). Opsi A–D wajib, E opsional; kunci = huruf A–E. Maksimal 200 soal / 512 KB per unggah.</div></div>' +
-      '<div class="field"><label>Berkas CSV <span class="f-req">*</span></label><input class="input" type="file" id="q-imp-file" accept=".csv,text/csv"></div>' +
-      '<div id="q-imp-status"></div>',
-    okText: 'Unggah & Impor', onOk: function(){
-      var inp = document.getElementById('q-imp-file');
-      var f = inp && inp.files && inp.files[0];
-      if(!f){ toast('Pilih berkas CSV terlebih dahulu.', 'err'); return false; }
-      if(f.size > 512 * 1024){ toast('Berkas melebihi 512 KB — pecah menjadi beberapa unggahan.', 'err'); return false; }
-      var okBtn = document.querySelector('[data-action="modal-ok"]');
-      var status = document.getElementById('q-imp-status');
-      status.innerHTML = '<div class="small muted mt-8">Mengunggah & memvalidasi…</div>';
-      if(okBtn){ okBtn.disabled = true; okBtn.textContent = 'Mengunggah…'; }
-      var restore = function(){ if(okBtn){ okBtn.disabled = false; okBtn.textContent = 'Unggah & Impor'; } };
-      var reader = new FileReader();
-      reader.onerror = function(){
-        restore();
-        toast('Berkas tidak dapat dibaca — coba lagi.', 'err');
-      };
-      reader.onload = function(){
-        var csv = String(reader.result || '');
-        window.SirekSync.fetchAuthed('api/soal-import', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ csv: csv }),
-        }).then(function(r){
-          return r.json().then(function(j){ return { status: r.status, body: j }; });
-        }).then(function(res){
-          restore();
-          if(res.status === 403){
-            closeModal();
-            toast((res.body && res.body.message) || 'Hanya Superadmin yang dapat mengunggah soal via CSV.', 'err');
-            return;
-          }
-          if(res.body && res.body.ok){
-            closeModal();
-            toast(res.body.inserted + ' soal berhasil diimpor dari CSV.', 'ok');
-            if(window.SirekSync && window.SirekSync.pullNow){
-              window.SirekSync.pullNow({ silent:true }).then(function(){ render(); }).catch(function(){ render(); });
-            } else { render(); }
-            return;
-          }
-          /* Validasi gagal — laporan per baris; tidak ada soal tersimpan */
-          var errs = (res.body && res.body.errors) || [];
-          var html = '<div class="callout warn">' + I('alert') + '<div><b>Impor dibatalkan — ' + errs.length + ' masalah ditemukan. Tidak ada soal yang tersimpan.</b>' +
-            '<div class="small mt-8" style="max-height:180px;overflow:auto">';
-          errs.forEach(function(e2){ html += '<div class="mt-4"><b>Baris ' + e2.row + '</b> — ' + esc(e2.reason || '') + '</div>'; });
-          if(res.body && res.body.truncated) html += '<div class="mt-4 muted">…dan masalah lainnya (laporan dipotong).</div>';
-          html += '</div></div></div>';
-          status.innerHTML = html;
-          toast('CSV ditolak — perbaiki baris yang tercantum lalu unggah ulang.', 'err');
-        }).catch(function(e2){
-          restore();
-          status.innerHTML = '<div class="small mt-8" style="color:var(--danger)">' + esc(String(e2 && e2.message || e2)) + '</div>';
-          toast('Impor gagal: ' + String(e2 && e2.message || e2), 'err');
+  DTUI.wizard({
+    title: 'Upload Soal Massal via CSV', fileName: 'sirek-template-soal.csv', maxRows: 200, maxKB: 512,
+    desc: 'Kolom <b>lowongan</b> = kode profesi (mis. PRW-P) / kode lowongan legacy / kosong atau "umum". Opsi A–D wajib, E opsional; kunci A–E; tingkat mudah/sedang/sulit (kosong = sedang). Duplikat dideteksi dari teks soal dalam lingkup yang sama.',
+    cols: [
+      { key: 'scope', label: 'lowongan', aliases: ['lingkup', 'profesi'], example: 'PRW-P' },
+      { key: 'text', label: 'pertanyaan', required: true, aliases: ['soal', 'pertanyaan soal'] },
+      { key: 'a', label: 'opsi_a', required: true }, { key: 'b', label: 'opsi_b', required: true },
+      { key: 'c', label: 'opsi_c', required: true }, { key: 'd', label: 'opsi_d', required: true },
+      { key: 'e', label: 'opsi_e' },
+      { key: 'kunci', label: 'kunci', required: true, example: 'A' },
+      { key: 'tingkat', label: 'tingkat', example: 'sedang' }
+    ],
+    strategies: ['skip', 'abort'],
+    buildRow: function (v) {
+      var errors = [];
+      var scope = String(v.scope || '').trim();
+      var profKode = null, lowonganId = null;
+      if (scope && !/^(umum|semua)$/i.test(scope)) {
+        var sup = scope.toUpperCase();
+        var pp = (typeof PROFESI !== 'undefined') ? PROFESI.find(function (p) { return p.kode === sup; }) : null;
+        var lo = DB.lowongan.find(function (x) { return String(x.kode || '').toUpperCase() === sup; });
+        if (pp) profKode = sup; else if (lo) lowonganId = lo.id; else errors.push('Lingkup tidak dikenal: ' + scope);
+      }
+      if (!v.text || v.text.length < 5) errors.push('Pertanyaan wajib (min 5 karakter)');
+      var opts = [v.a, v.b, v.c, v.d, v.e || ''].map(function (s) { return String(s).trim(); });
+      if (!opts[0] || !opts[1] || !opts[2] || !opts[3]) errors.push('Opsi A–D wajib terisi');
+      var kunci = String(v.kunci || '').trim().toUpperCase();
+      var kIdx = 'ABCDE'.indexOf(kunci);
+      if (kIdx === -1) errors.push('Kunci harus huruf A–E');
+      if (kIdx === 4 && !opts[4]) errors.push('Kunci E dipilih tetapi opsi E kosong');
+      var tingkat = { mudah: 1, sedang: 2, sulit: 3 }[String(v.tingkat || 'sedang').toLowerCase()];
+      if (!tingkat) errors.push('Tingkat harus mudah/sedang/sulit');
+      var norm = String(v.text || '').toLowerCase().replace(/\s+/g, ' ').trim();
+      var dupe = DB.questions.find(function (q) {
+        if ((q.profKode || '') !== (profKode || '')) return false;
+        if ((q.lowonganId || '') !== (lowonganId || '')) return false;
+        return String(q.text || '').toLowerCase().replace(/\s+/g, ' ').trim() === norm;
+      }) || null;
+      if (errors.length) return { errors: errors };
+      return { obj: { profKode: profKode, lowonganId: lowonganId, text: String(v.text).trim(),
+          options: opts.slice(0, opts[4] ? 5 : 4), answer: kIdx, tingkat: tingkat, __uk: (profKode || lowonganId || 'umum') + '::' + norm },
+        dupeOf: dupe };
+    },
+    doImport: function (objs) {
+      var sbc = window.sb;
+      if (!sbc) return Promise.reject(new Error('Supabase belum terhubung.'));
+      var imported = 0, failed = [];
+      return objs.reduce(function (chain, o) {
+        return chain.then(function () {
+          var q = { id: uid('q'), lowonganId: o.lowonganId, profKode: o.profKode, text: o.text,
+            options: o.options, answer: o.answer, tingkat: o.tingkat, nonaktif: false, createdAt: now() };
+          var payload = [{ id: q.id, lowongan_id: q.lowonganId || null,
+            prof_kode: q.profKode ? String(q.profKode).trim().toUpperCase() : null,
+            text: q.text, options: q.options, answer: q.answer, tingkat: q.tingkat,
+            nonaktif: false, created_at: iso(q.createdAt) }];
+          return sbc.rpc('sirek_soal_upsert', { p_rows: payload }).then(function (res) {
+            if (res && res.error) failed.push({ row: o.__row || '-', reason: String(res.error.message || 'ditolak server').slice(0, 160) });
+            else { DB.questions.push(q); imported++; }
+          });
         });
-      };
-      reader.readAsText(f, 'utf-8');
-      return false; /* modal tetap terbuka sampai hasil async selesai */
+      }, Promise.resolve()).then(function () {
+        saveDB();
+        audit(me().id, 'IMPORT_SOAL_CSV', 'bank-soal', imported + ' soal diimpor via wizard CSV');
+        return { imported: imported, updated: 0, skipped: 0, failed: failed };
+      });
     }
   });
 }
@@ -388,12 +416,25 @@ function jadwalView(){
   if(q){ list = list.filter(function(l){ var u2 = userOf(l), lo = lowonganOf(l);
     return ((u2 && u2.name) || '').toLowerCase().indexOf(q) !== -1 || l.id.toLowerCase().indexOf(q) !== -1 || ((lo && lo.jabatan) || '').toLowerCase().indexOf(q) !== -1; }); }
   var belum = list.filter(function(l){ return l.kompetensi.status === 'belum'; });
+  /* v2.2.0: kartu statistik jadwal + ekspor daftar peserta */
+  var dijadwalkan = list.filter(function(l){ return l.kompetensi.status === 'dijadwalkan'; }).length;
+  var selesaiK = list.filter(function(l){ return l.kompetensi.status === 'selesai'; }).length;
   var html = pageHead('Jadwal & Peserta CBT', 'Jadwalkan Test Kompetensi bagi peserta pada unit kewenangan Anda yang berkasnya diterima. Peserta baru dapat masuk ujian hanya pada jendela waktu jadwal.') +
+    DT.statsSection(
+      [statCard('pj-a', list.length, 'Peserta Tahap CBT', 'users', 'si-teal', ''),
+       statCard('pj-b', belum.length, 'Belum Dijadwalkan', 'clock', 'si-warn', ''),
+       statCard('pj-c', dijadwalkan, 'Sudah Dijadwalkan', 'timer', 'si-info', ''),
+       statCard('pj-d', selesaiK, 'Ujian Selesai', 'usercheck', 'si-em', '')],
+      [{ title: 'Status Peserta CBT', html: DT.donut([
+          { label: 'Belum', value: belum.length },
+          { label: 'Dijadwalkan', value: dijadwalkan },
+          { label: 'Selesai', value: selesaiK }]) }]) +
     /* v1.8.5 RBAC BANK SOAL: informasi jumlah bank soal dihapus dari view
        penguji (data tidak lagi tersinkron); kelengkapan soal ditegakkan
        server saat peserta masuk ujian (/api/cbt) — penguji tidak perlu
        (dan tidak dapat) melihat bank soal. */
     '<div class="between wrap mb-16"><span class="small muted">' + belum.length + ' peserta belum dijadwalkan</span>' +
+    DT.toolbar('jadwal', { import: false }) +
     unitFilterSelect('pj-unit', fUnit) +
     '<div style="min-width:220px;flex:1;max-width:300px"><div class="row" style="gap:0">' +
     '<span class="row" style="margin-left:1px;padding:0 12px 0 14px;background:var(--card);border:1.5px solid var(--border-2);border-right:none;border-radius:10px 0 0 10px;color:var(--muted)">' + I('search') + '</span>' +
@@ -456,7 +497,7 @@ function nilaiView(){
   if(fUnit){ list = list.filter(function(l){ return lowonganUnitOf(l) === fUnit; }); }
   list = list.slice().sort(function(a,b){ return b.kompetensi.completedAt - a.kompetensi.completedAt; });
   return pageHead('Nilai Test Kompetensi', 'Nilai CBT terisi otomatis. Gunakan input manual hanya untuk ujian luring (kertas) yang dilaksanakan di luar sistem — seluruh perubahan tercatat di audit log.') +
-    '<div class="between wrap mb-16">' + unitFilterSelect('pj-unit2', fUnit) + '<span class="small muted">' + list.length + ' peserta selesai ujian</span></div>' +
+    '<div class="between wrap mb-16">' + unitFilterSelect('pj-unit2', fUnit) + '<span class="small muted">' + list.length + ' peserta selesai ujian</span>' + DT.toolbar('nilai', { import: false }) + '</div>' +
     '<div class="card"><div class="table-wrap"><table class="tbl"><thead><tr><th>ID</th><th>Pelamar</th><th>Posisi</th><th>Unit/Penempatan</th><th>Skor</th><th>Mode</th><th>Selesai</th><th></th></tr></thead><tbody>' +
     (list.length ? list.map(function(l){
       var u2 = DB.users.find(function(x){ return x.id === l.pelamarId; });
@@ -507,7 +548,7 @@ function kesehatanView(){
   var w = DB.settings.wKesehatan;
   var html = pageHead('Test Kesehatan — MMPI & Laboratorium',
     'Jadwalkan pelaksanaan test, kemudian input hasil MMPI dan Laboratorium (skala 0—100). Nilai akhir kesehatan = ' + w.mmpi + '% MMPI + ' + w.lab + '% Lab.') +
-    '<div class="between wrap mb-16">' + unitFilterSelect('pj-unit3', fUnit) + '<span class="small muted">' + list.length + ' peserta</span></div>' +
+    '<div class="between wrap mb-16">' + unitFilterSelect('pj-unit3', fUnit) + '<span class="small muted">' + list.length + ' peserta</span>' + DT.toolbar('kesehatan', { import: false }) + '</div>' +
     '<div class="card"><div class="table-wrap"><table class="tbl"><thead><tr><th>ID</th><th>Pelamar</th><th>Posisi</th><th>Unit/Penempatan</th><th>Jadwal</th><th>MMPI</th><th>Lab</th><th>Akhir</th><th>Status</th><th></th></tr></thead><tbody>' +
     (list.length ? list.map(function(l){
       var u2 = DB.users.find(function(x){ return x.id === l.pelamarId; });

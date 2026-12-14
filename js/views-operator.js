@@ -54,6 +54,8 @@ function verifikasiView(){
     }).join('') + '</div>' +
     /* v1.9.0 UBAC: filter unit/penempatan */
     unitFilterSelect('op-unit', fUnit) +
+    /* v2.2.0: ekspor daftar berkas (tab + filter aktif) */
+    DT.toolbar('verifikasi', { import: false }) +
     '<div style="min-width:220px;flex:1;max-width:320px"><div class="row" style="gap:0">' +
     '<span class="row" style="margin-left:1px;padding:0 12px 0 14px;background:var(--card);border:1.5px solid var(--border-2);border-right:none;border-radius:10px 0 0 10px;color:var(--muted)">' + I('search') + '</span>' +
     '<input class="input" id="op-search" placeholder="Cari pelamar / ID / posisi…" value="' + esc(window._opQ||'') + '" style="border-radius:0 10px 10px 0"></div></div></div>';

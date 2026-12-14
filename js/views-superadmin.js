@@ -92,9 +92,23 @@ function usersView(){
      dibatasi hanya baris yang dirender per halaman agar UI tetap responsif
      pada ribuan akun. */
   var pg = pageSlice(rows, 'us-list');
+  /* v2.2.0: DASHBOARD STATISTIK DATA — kartu + grafik dari data aktual */
+  var aktifN = DB.users.filter(function (u) { return u.active; }).length;
+  var pelamarN = DB.users.filter(function (u) { return userHasRole(u, 'pelamar'); }).length;
+  var roleData = Object.keys(ROLES).map(function (r) {
+    return { label: ROLES[r].label, value: DB.users.filter(function (u) { return userRoles(u).indexOf(r) !== -1; }).length };
+  });
   var html = pageHead('Pengguna & Role — Manajemen Akses', 'Kelola akun seluruh pengguna sistem: role (maksimal 3) dan <b>kewenangan unit/penempatan</b> untuk Operator Berkas, Tim Penguji, dan Tim Wawancara. Perubahan kewenangan berlaku langsung pada akses berikutnya (tanpa sesi lama).') +
+    DT.statsSection(
+      [statCard('us-a', DB.users.length, 'Total Akun', 'users', 'si-teal', ''),
+       statCard('us-b', aktifN, 'Akun Aktif', 'usercheck', 'si-em', ''),
+       statCard('us-c', staffCount, 'Akun Petugas', 'grid', 'si-info', ''),
+       statCard('us-d', pelamarN, 'Akun Pelamar', 'brief', 'si-purple', '')],
+      [{ title: 'Distribusi Role', sub: 'Jumlah akun per role (multi-role dihitung per role)', html: DT.barChart(roleData) },
+       { title: 'Status Akun', html: DT.donut([{ label: 'Aktif', value: aktifN }, { label: 'Nonaktif', value: DB.users.length - aktifN }]) }]) +
     '<div class="between wrap mb-16"><span class="small muted">' + DB.users.length + ' akun terdaftar · ' + staffCount + ' akun petugas (Operator/Penguji/Wawancara)</span>' +
-    '<button class="btn btn-pri" data-action="user-add">' + I('userplus') + ' Tambah Pengguna</button></div>' +
+    '<div class="row wrap" style="gap:6px">' + DT.toolbar('users') +
+    '<button class="btn btn-pri" data-action="user-add">' + I('userplus') + ' Tambah Pengguna</button></div></div>' +
     '<div class="card mb-16"><div class="card-b"><div class="row wrap" style="gap:8px">' +
     '<input class="input" id="us-search" placeholder="Cari nama / email…" style="flex:1;min-width:200px" value="' + esc(window._usQ || '') + '">' +
     '<select class="select" id="us-role" style="width:auto"><option value="">Semua Role</option>' +
@@ -177,6 +191,12 @@ function distribusiView(){
     statCard('ds3', tanpaPetugas.length, 'Unit Tanpa Petugas', 'alert', 'si-dan', '#/admin/distribusi') +
     statCard('ds4', opAktif, 'Operator Berkas Aktif', 'usercheck', 'si-info', '#/admin/pengguna') +
     '</div>' +
+    /* v2.2.0: ekspor matriks penugasan + grafik beban per unit */
+    DT.statsSection(null,
+      [{ title: 'Berkas per Unit', sub: 'Seluruh lamaran menurut unit penempatan', html: DT.barChart(units.slice(0, 9).map(function (u) {
+          return { label: u, value: lams.filter(function (l) { return lowonganUnitOf(l) === u; }).length };
+        })) }]) +
+    '<div class="between wrap mb-16"><span class="small muted">Ekspor matriks penugasan & beban verifikasi:</span>' + DT.toolbar('distribusi', { import: false }) + '</div>' +
     '<div class="callout info mb-16">' + I('info') + '<div><b>Alur distribusi:</b> pelamar memilih unit & lowongan → sistem mengenali unit dari kode lowongan pada pengajuan → berkas tampil hanya bagi Operator Berkas yang ditugaskan pada unit tersebut → verifikasi → lanjut CBT/wawancara sesuai kewenangan unit masing-masing. Unit tanpa petugas verifikasi <b>tidak menerima distribusi otomatis</b> ke petugas lain — tetap menunggu penetapan Superadmin.</div></div>';
   /* tabel per unit */
   html += '<div class="card mb-16"><div class="card-h"><h3 class="h-font">Penugasan Verifikasi per Unit/Penempatan</h3></div><div class="table-wrap"><table class="tbl"><thead><tr>' +
@@ -612,18 +632,21 @@ function formasiMasterHTML(){
   var daftar = (DB.formasi_master || []).slice();
   var rows = daftar.filter(function(p){
     if(!q) return true;
-    return p.jabatan.toLowerCase().indexOf(q) !== -1 || p.kode.toLowerCase().indexOf(q) !== -1;
+    /* v2.2.0 FIX: field lokal adalah `nama` (bukan jabatan) — pencarian lama
+       melempar TypeError karena p.jabatan undefined */
+    return String(p.nama || '').toLowerCase().indexOf(q) !== -1 || String(p.kode || '').toLowerCase().indexOf(q) !== -1;
   });
   var aktifCnt = daftar.filter(function(p){ return p.aktif !== false; }).length;
   return '<div class="card mb-24"><div class="card-h"><div><h3 class="h-font">' + I('brief') + ' Master Posisi/Jabatan (Formasi)</h3>' +
     '<div class="ch-desc">Sumber kebenaran seluruh pilihan formasi — tersimpan permanen di database pusat. Tambahkan posisi baru di sini; langsung tersedia di form lowongan tanpa perlu developer atau redeploy. Formasi <b>Tidak Aktif</b> tidak muncul sebagai pilihan lowongan baru, sedangkan lowongan &amp; data pelamar yang sudah memakainya tetap utuh.</div></div>' +
+    '<div class="row wrap" style="gap:6px">' + DT.toolbar('formasi') +
     '<button class="btn btn-pri btn-sm" data-action="fm-add">' + I('plus') + ' Tambah Formasi</button></div><div class="card-b">' +
     '<div class="between wrap mb-12"><input class="input" id="fm-q" style="max-width:300px" placeholder="Cari nama atau kode…" value="' + esc(window._fmQ || '') + '" aria-label="Cari formasi">' +
     '<span class="tiny muted">' + daftar.length + ' posisi · ' + aktifCnt + ' aktif</span></div>' +
     (rows.length ? '<div class="table-wrap"><table class="tbl"><thead><tr><th>Nama Posisi/Jabatan</th><th>Kode</th><th>Status</th><th>Dibuat</th><th>Terakhir Diperbarui</th><th></th></tr></thead><tbody>' +
       rows.map(function(f){
         var cr = (DB.users.find(function(u){ return u.id === f.createdBy; }) || {}).name || (f.createdBy === 'system' ? 'Sistem (seed awal)' : (f.createdBy || '-'));
-        return '<tr' + (f.aktif === false ? ' style="opacity:.62"' : '') + '><td><b>' + esc(f.jabatan) + '</b></td>' +
+        return '<tr' + (f.aktif === false ? ' style="opacity:.62"' : '') + '><td><b>' + esc(f.nama) + '</b></td>' +
           '<td><span class="badge b-teal mono">' + esc(f.kode) + '</span></td>' +
           '<td>' + (f.aktif !== false ? '<span class="badge b-ok">Aktif</span>' : '<span class="badge b-gray">Tidak Aktif</span>') + '</td>' +
           '<td class="tiny muted">' + esc(cr) + '<br>' + (f.createdAt ? esc(fmtDate(new Date(f.createdAt).toISOString())) : '-') + '</td>' +
@@ -691,11 +714,29 @@ function formasiToggle(id){
 }
 
 function lowonganAdminView(){
+  /* v2.2.0: statistik & grafik lowongan dari data aktual */
+  var aktifLo = DB.lowongan.filter(function(l){ return l.status === 'aktif'; }).length;
+  var kuotaTotal = DB.lowongan.reduce(function(a, l){ return a + (Number(l.kuota) || 0); }, 0);
+  var perJalur = {};
+  DB.lowongan.forEach(function(l){ var j = l.jalur || 'Lainnya'; perJalur[j] = (perJalur[j] || 0) + 1; });
+  var jalurData = Object.keys(perJalur).map(function(k){ return { label: k, value: perJalur[k] }; });
+  var pelamarPerLo = DB.lowongan.map(function(l){
+    return { label: (l.jabatan || l.kode || '?') + ' (' + DB.lamaran.filter(function(x){ return x.lowonganId === l.id; }).length + ')',
+      value: DB.lamaran.filter(function(x){ return x.lowonganId === l.id; }).length };
+  }).sort(function(a, b){ return b.value - a.value; }).slice(0, 8);
   var html = pageHead('Kelola Lowongan', 'Buka, ubah, dan tutup lowongan dengan jadwal pembukaan/penutupan (zona waktu WITA). Status lowongan berubah otomatis mengikuti waktu server.') +
+    DT.statsSection(
+      [statCard('lo-a', DB.lowongan.length, 'Total Lowongan', 'brief', 'si-teal', ''),
+       statCard('lo-b', aktifLo, 'Lowongan Aktif', 'usercheck', 'si-em', ''),
+       statCard('lo-c', kuotaTotal, 'Total Kuota', 'grid', 'si-info', ''),
+       statCard('lo-d', DB.lamaran.length, 'Lamaran Masuk', 'activity', 'si-purple', '')],
+      [{ title: 'Pelamar per Lowongan', sub: '8 lowongan teratas (nama + jumlah pelamar)', html: DT.barChart(pelamarPerLo) },
+       { title: 'Distribusi Jalur', html: DT.donut(jalurData) }]) +
     formasiMasterHTML() +
     periodeManagerHTML() +
     '<div class="between wrap mb-16"><span class="small muted">' + DB.lowongan.length + ' lowongan · ' + DB.lamaran.length + ' lamaran masuk</span>' +
-    '<button class="btn btn-pri" data-action="lo-add">' + I('plus') + ' Buka Lowongan</button></div>' +
+    '<div class="row wrap" style="gap:6px">' + DT.toolbar('lowongan') +
+    '<button class="btn btn-pri" data-action="lo-add">' + I('plus') + ' Buka Lowongan</button></div></div>' +
     (DB.lowongan.length ? '<div class="grid-auto">' + DB.lowongan.slice().sort(function(a,b){ return (b.createdAt||0) - (a.createdAt||0); }).map(function(lo){
       var cnt = DB.lamaran.filter(function(l){ return l.lowonganId === lo.id; }).length;
       var per = (DB.periode.find(function(p){ return p.id === lo.periodeId; }) || {});
@@ -1004,7 +1045,18 @@ function saveSettings(e){
 /* ---------- Admin: Publikasi hasil ---------- */
 function adminHasilView(){
   var belum = DB.lamaran.filter(function(l){ return l.stage === 'hasil' && l.hasil.final !== null && !l.hasil.statusAkhir; }).length;
+  /* v2.2.0: statistik hasil akhir + ekspor */
+  var selesai = DB.lamaran.filter(function(l){ return l.stage === 'hasil' && l.hasil && l.hasil.final !== null; });
+  var lulusN = selesai.filter(function(l){ return l.hasil.statusAkhir === 'LULUS'; }).length;
+  var avgN = selesai.length ? Math.round(selesai.reduce(function(a, l){ return a + (l.hasil.final || 0); }, 0) / selesai.length * 10) / 10 : 0;
   var html = pageHead('Publikasi Hasil Akhir', 'Menetapkan status kelulusan (vs passing grade ' + DB.settings.passingGrade + '), menghitung peringkat per formasi, dan mengumumkan kepada pelamar.') +
+    DT.statsSection(
+      [statCard('hs-a', selesai.length, 'Peserta Selesai', 'users', 'si-teal', ''),
+       statCard('hs-b', lulusN, 'LULUS', 'usercheck', 'si-em', ''),
+       statCard('hs-c', selesai.length - lulusN, 'Tidak Lulus', 'x', 'si-dan', ''),
+       statCard('hs-d', avgN, 'Rata-rata Skor', 'activity', 'si-info', '')],
+      [{ title: 'Distribusi Status', html: DT.donut([{ label: 'LULUS', value: lulusN }, { label: 'Belum/Tidak Lulus', value: selesai.length - lulusN }]) }]) +
+    '<div class="between wrap mb-16"><span class="small muted">Ekspor hasil akhir (mengikuti kewenangan unit superadmin):</span>' + DT.toolbar('hasil', { import: false }) + '</div>' +
     '<div class="card mb-24"><div class="card-h"><h3 class="h-font">' + I('award') + ' Kontrol Pengumuman</h3>' +
     '<span class="badge ' + (DB.settings.resultsPublished ? 'b-ok' : 'b-warn') + '">' + (DB.settings.resultsPublished ? 'Telah diumumkan' : 'Belum diumumkan') + '</span></div>' +
     '<div class="card-b">' +
@@ -1059,14 +1111,33 @@ function auditView(){
     if(q && ((a.userName||'') + ' ' + (a.target||'') + ' ' + (a.detail||'')).toLowerCase().indexOf(q) === -1) return false;
     return true;
   });
+  /* v2.2.0: statistik audit — aksi teratas, distribusi role, tren harian */
+  var perAct = {}, perRole = {}, perHari = {};
+  DB.audit.forEach(function(a){
+    perAct[a.action] = (perAct[a.action] || 0) + 1;
+    var rl = a.role || 'system';
+    perRole[rl] = (perRole[rl] || 0) + 1;
+    var d = new Date(a.ts || 0); var k = isNaN(d.getTime()) ? '-' : d.toISOString().slice(0, 10);
+    perHari[k] = (perHari[k] || 0) + 1;
+  });
+  var actData = Object.keys(perAct).sort(function(a, b){ return perAct[b] - perAct[a]; }).slice(0, 8).map(function(k){ return { label: k, value: perAct[k] }; });
+  var roleData = Object.keys(perRole).map(function(k){ return { label: k, value: perRole[k] }; });
+  var hariData = Object.keys(perHari).sort().slice(-14).map(function(k){ return { label: k.slice(5), value: perHari[k] }; });
   return pageHead('Audit Log', 'Jejak audit lengkap dan tidak dapat diubah (append-only). Semua keputusan penting — verifikasi berkas, sanggah, nilai, publikasi — tercatat permanen.') +
+    DT.statsSection(
+      [statCard('aud-a', DB.audit.length, 'Total Entri Log', 'activity', 'si-teal', ''),
+       statCard('aud-b', actions.length, 'Jenis Aksi', 'grid', 'si-info', ''),
+       statCard('aud-c', Object.keys(perRole).length, 'Role Tercatat', 'users', 'si-purple', '')],
+      [{ title: 'Aksi Teratas', sub: '8 aksi terbanyak (seluruh log)', html: DT.barChart(actData) },
+       { title: 'Distribusi Role', html: DT.donut(roleData) },
+       { title: 'Tren Aktivitas 14 Hari', html: DT.lineChart(hariData) }]) +
     '<div class="between wrap mb-16">' +
     '<div class="row wrap">' +
     '<select class="select" id="aud-role" style="width:auto"><option value="">Semua role</option>' + Object.keys(ROLES).map(function(r){ return '<option value="' + r + '"' + (fRole === r ? ' selected' : '') + '>' + ROLES[r].label + '</option>'; }).join('') + '</select>' +
     '<select class="select" id="aud-act" style="width:auto"><option value="">Semua aksi</option>' + actions.map(function(a){ return '<option value="' + esc(a) + '"' + (fAct === a ? ' selected' : '') + '>' + esc(a) + '</option>'; }).join('') + '</select>' +
     '<input class="input" id="aud-q" placeholder="Cari nama / target / detail…" style="width:220px" value="' + esc(window._audQ||'') + '">' +
     '</div>' +
-    '<div class="row"><span class="small muted">' + list.length + ' entri</span><button class="btn btn-out btn-sm" data-action="export-audit">' + I('download') + ' Ekspor CSV</button></div>' +
+    '<div class="row"><span class="small muted">' + list.length + ' entri</span>' + DT.toolbar('audit', { import: false }) + '</div>' +
     '</div>' +
     '<div class="card">' + auditTable(list.slice(0,150), true) + (list.length > 150 ? '<div class="card-b center-txt small muted">Menampilkan 150 dari ' + list.length + ' entri — gunakan filter atau ekspor CSV.</div>' : '') + '</div>';
 }
@@ -1152,7 +1223,24 @@ function pelamarAdminView(){
   var jPend = Array.from(new Set(semua.filter(function(r){ return r.pendLast && r.pendLast.jenjang; }).map(function(r){ return r.pendLast.jenjang; }))).sort();
   var lengkap = semua.filter(function(r){ return r.biodataOk; }).length;
   var mengajukan = semua.filter(function(r){ return r.lams.length; }).length;
+  /* v2.2.0: grafik distribusi & tren dari data aktual (unit, status, registrasi) */
+  var perUnit = {}, perStatus = {}, perHari = {};
+  semua.forEach(function(r){
+    var un = r.unit || '(tanpa unit)';
+    perUnit[un] = (perUnit[un] || 0) + 1;
+    var stKey = !r.lams.length ? 'Belum Mengajukan' : (r.lUtama && r.lUtama.berkas ? (r.lUtama.berkas.status === 'diterima' ? 'Berkas Diterima' : r.lUtama.berkas.status === 'ditolak' ? 'Berkas Ditolak' : 'Menunggu Verifikasi') : 'Mengajukan');
+    perStatus[stKey] = (perStatus[stKey] || 0) + 1;
+    var d = new Date(r.u.createdAt || 0); var k = isNaN(d.getTime()) ? '-' : d.toISOString().slice(0, 10);
+    perHari[k] = (perHari[k] || 0) + 1;
+  });
+  var unitData = Object.keys(perUnit).sort(function(a, b){ return perUnit[b] - perUnit[a]; }).slice(0, 8).map(function(k){ return { label: k, value: perUnit[k] }; });
+  var statusData = Object.keys(perStatus).map(function(k){ return { label: k, value: perStatus[k] }; });
+  var hariData = Object.keys(perHari).sort().slice(-14).map(function(k){ return { label: k.slice(5), value: perHari[k] }; });
   var html = pageHead('Kelola Data Pelamar', 'Seluruh data pelamar terdaftar pada platform — dari database pusat. Cari, filter, periksa detail & dokumen, dan ekspor ke Excel.');
+  html += DT.statsSection(null,
+    [{ title: 'Pelamar per Unit', sub: '8 unit teratas — sumber: lamaran → lowongan.unit', html: DT.barChart(unitData) },
+     { title: 'Status Lamaran', html: DT.donut(statusData) },
+     { title: 'Tren Registrasi 14 Hari', html: DT.lineChart(hariData) }]);
   html += '<div class="g4 mb-24">' +
     statCard('pl-a', semua.length, 'Total Pelamar', 'users', 'si-teal', '') +
     statCard('pl-b', lengkap, 'Biodata Lengkap', 'usercheck', 'si-em', '') +
@@ -1175,6 +1263,8 @@ function pelamarAdminView(){
       '<option value="ditolak"' + ((window._plStatus||'') === 'ditolak' ? ' selected' : '') + '>Berkas Ditolak</option>' +
       '<option value="lanjut"' + ((window._plStatus||'') === 'lanjut' ? ' selected' : '') + '>Lolos Seleksi Berkas</option></select>' +
     '<select class="select" id="pl-sort" style="width:auto"><option value="nama-asc"' + ((window._plSort||'nama-asc') === 'nama-asc' ? ' selected' : '') + '>Nama A–Z</option><option value="nama-desc"' + ((window._plSort||'') === 'nama-desc' ? ' selected' : '') + '>Nama Z–A</option><option value="reg-desc"' + ((window._plSort||'') === 'reg-desc' ? ' selected' : '') + '>Registrasi Terbaru</option><option value="reg-asc"' + ((window._plSort||'') === 'reg-asc' ? ' selected' : '') + '>Registrasi Terlama</option></select>' +
+    '<div class="row wrap" style="gap:6px">' + DT.toolbar('pelamar') +
+    '<button class="btn btn-out btn-sm" data-action="sa-pelamar-add">' + I('userplus') + ' Tambah Pelamar</button>' +
     '<button class="btn btn-pri" data-action="export-pelamar" id="btn-export-pelamar">' + I('download') + ' Ekspor Excel</button>' +
     '<button class="btn btn-ghost" data-action="pl-reset" title="Bersihkan filter">' + I('x') + ' Reset</button>' +
     '</div></div></div>';
@@ -1310,29 +1400,53 @@ function plFotoZoom(uid_){
 }
 /* Ekspor Excel via endpoint khusus (hanya role superadmin di server) */
 function exportPelamarXlsx(){
-  var btn = document.getElementById('btn-export-pelamar');
-  if(btn){ btn.disabled = true; btn.textContent = 'Menyiapkan…'; }
-  var tok = (window.SirekSync && window.SirekSync.tokenPayload && window.SirekSync.tokenPayload()) || {};
-  fetch('api/pelamar?export=xlsx', { cache:'no-store', headers: (tok.t ? { 'Authorization':'Bearer ' + tok.t } : {}) })
-    .then(function(r){
-      if(!r.ok) return r.json().catch(function(){ return {}; }).then(function(b){
-        throw new Error((b && b.message) || ('Gagal mengekspor (HTTP ' + r.status + ')'));
-      });
-      return r.blob();
-    })
-    .then(function(blob){
-      var a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = 'kelola-data-pelamar-' + new Date().toISOString().slice(0,10) + '.xlsx';
-      document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(function(){ URL.revokeObjectURL(a.href); }, 4000);
-      toast('Data pelamar diekspor ke Excel.', 'ok');
-      if(btn){ btn.disabled = false; btn.innerHTML = I('download') + ' Ekspor Excel'; }
-    })
-    .catch(function(e){
-      toast(String(e && e.message || e), 'err');
-      if(btn){ btn.disabled = false; btn.innerHTML = I('download') + ' Ekspor Excel'; }
-    });
+  /* v2.2.0 FIX (endpoint mati): sebelumnya fetch('api/pelamar?export=xlsx') —
+     endpoint backend lama sudah tidak ada di arsitektur GitHub Pages + Supabase,
+     sehingga tombol selalu gagal di produksi. Kini ekspor dibangun sisi klien
+     (DTUI registry 'pelamar') dari baris terfilter yang sama dengan tabel. */
+  DTUI.onExport('pelamar', 'xlsx');
+}
+/* v2.2.0: Tambah Pelamar manual (superadmin) — melalui RPC resmi server
+   sirek_daftar_pelamar (validasi + bcrypt di server; akun langsung aktif). */
+function saPelamarAddModal(){
+  openModal({
+    title: 'Tambah Pelamar', wide: true,
+    body:
+      '<div class="callout info">' + I('info') + '<div>Akun dibuat melalui RPC server resmi — email langsung terverifikasi, sandi ter-hash bcrypt di server. Biodata & dokumen dilengkapi pelamar setelah masuk. Untuk banyak akun sekaligus gunakan <b>Upload Massal CSV</b>.</div></div>' +
+      '<div class="field"><label>Nama Lengkap <span class="f-req">*</span></label><input class="input" id="spa-nama" maxlength="120"></div>' +
+      '<div class="field"><label>Email <span class="f-req">*</span></label><input class="input" id="spa-email" type="email"></div>' +
+      '<div class="field"><label>Kata Sandi Sementara <span class="f-req">*</span></label><input class="input" id="spa-pass" type="text" placeholder="min. 8 karakter"><div class="tiny muted mt-4">Wajib diganti pelamar; komunikasikan via kanal resmi.</div></div>' +
+      '<div class="field"><label>No. HP/WA</label><input class="input" id="spa-phone"></div>',
+    okText: 'Simpan ke Database', onOk: function(){
+      var g = function(id){ return document.getElementById(id); };
+      var nama = (g('spa-nama').value || '').trim();
+      var email = (g('spa-email').value || '').trim().toLowerCase();
+      var pass = g('spa-pass').value || '';
+      var phone = (g('spa-phone').value || '').trim();
+      if(nama.length < 3){ toast('Nama minimal 3 karakter.', 'err'); return false; }
+      if(!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)){ toast('Format email tidak valid.', 'err'); return false; }
+      if(pass.length < 8){ toast('Kata sandi minimal 8 karakter.', 'err'); return false; }
+      if(phone && phone.replace(/\D/g,'').length < 9){ toast('Nomor WhatsApp tidak valid.', 'err'); return false; }
+      if(DB.users.some(function(u){ return String(u.email||'').toLowerCase() === email; })){ toast('Email sudah terdaftar.', 'err'); return false; }
+      var okBtn = document.querySelector('[data-action="modal-ok"]');
+      if(okBtn){ okBtn.disabled = true; okBtn.textContent = 'Menyimpan…'; }
+      if(!window.sb){ if(okBtn){ okBtn.disabled = false; okBtn.textContent = 'Simpan ke Database'; } toast('Supabase belum terhubung.', 'err'); return false; }
+      window.sb.rpc('sirek_daftar_pelamar', { p_name: nama, p_email: email, p_pass: pass, p_phone: phone })
+        .then(function(res){
+          if(res && res.error){ throw new Error(String(res.error.message || 'ditolak server')); }
+          audit(me().id, 'REGISTER_PELAMAR_SA', email, 'Akun pelamar dibuat Superadmin');
+          saveDB();
+          closeModal();
+          toast('Pelamar tersimpan di database — akun dapat login.', 'ok');
+          if(window.SirekSync && window.SirekSync.pullNow) window.SirekSync.pullNow({ silent:true }).then(render).catch(render); else render();
+        })
+        .catch(function(e){
+          if(okBtn){ okBtn.disabled = false; okBtn.textContent = 'Simpan ke Database'; }
+          toast('Gagal menyimpan: ' + String(e && e.message || e).replace(/^VALIDASI:\s*/, ''), 'err');
+        });
+      return false;
+    }
+  });
 }
 
 /* ==================================================================
@@ -1467,6 +1581,7 @@ function profilPelamarView(){
     /* v1.9.0 UBAC: filter unit/penempatan */
     '<select class="select" id="pp-unit" style="width:auto"><option value="">Semua Unit</option>' + distinctUnits().map(function(u){ return '<option value="' + esc(u) + '"' + ((window._ppUnit||'') === u ? ' selected' : '') + '>' + esc(u) + '</option>'; }).join('') + '</select>' +
     '<select class="select" id="pp-sort" style="width:auto"><option value="nama-asc"' + ((window._ppSort||'nama-asc') === 'nama-asc' ? ' selected' : '') + '>Nama A–Z</option><option value="nama-desc"' + ((window._ppSort||'') === 'nama-desc' ? ' selected' : '') + '>Nama Z–A</option><option value="reg-desc"' + ((window._ppSort||'') === 'reg-desc' ? ' selected' : '') + '>Pendaftaran Terbaru</option><option value="reg-asc"' + ((window._ppSort||'') === 'reg-asc' ? ' selected' : '') + '>Pendaftaran Terlama</option></select>' +
+    '<div class="row wrap" style="gap:6px">' + DT.toolbar('profil', { import: false }) +
     '<button class="btn btn-pri" data-action="export-profil-pelamar" id="btn-export-profil">' + I('download') + ' Ekspor Excel</button>' +
     '<button class="btn btn-ghost" data-action="pp-reset" title="Bersihkan filter">' + I('x') + ' Reset</button>' +
     '</div></div></div>';
@@ -1559,29 +1674,10 @@ function ppOpenDetail(id){
 }
 /* Ekspor Excel Profil Pelamar — endpoint khusus (hanya role superadmin di server) */
 function ppExportXlsx(){
-  var btn = document.getElementById('btn-export-profil');
-  if(btn){ btn.disabled = true; btn.textContent = 'Menyiapkan…'; }
-  var tok = (window.SirekSync && window.SirekSync.tokenPayload && window.SirekSync.tokenPayload()) || {};
-  fetch('api/profil-pelamar?export=xlsx', { cache:'no-store', headers: (tok.t ? { 'Authorization':'Bearer ' + tok.t } : {}) })
-    .then(function(r){
-      if(!r.ok) return r.json().catch(function(){ return {}; }).then(function(b){
-        throw new Error((b && b.message) || ('Gagal mengekspor (HTTP ' + r.status + ')'));
-      });
-      return r.blob();
-    })
-    .then(function(blob){
-      var a = document.createElement('a');
-      a.href = URL.createObjectURL(blob);
-      a.download = 'profil-pelamar-' + new Date().toISOString().slice(0,10) + '.xlsx';
-      document.body.appendChild(a); a.click(); a.remove();
-      setTimeout(function(){ URL.revokeObjectURL(a.href); }, 4000);
-      toast('Profil pelamar diekspor ke Excel.', 'ok');
-      if(btn){ btn.disabled = false; btn.innerHTML = I('download') + ' Ekspor Excel'; }
-    })
-    .catch(function(e){
-      toast(String(e && e.message || e), 'err');
-      if(btn){ btn.disabled = false; btn.innerHTML = I('download') + ' Ekspor Excel'; }
-    });
+  /* v2.2.0 FIX (endpoint mati): fetch('api/profil-pelamar') tidak ada lagi di
+     arsitektur GitHub Pages + Supabase. Ekspor kini dibangun sisi klien dari
+     baris terfilter yang sama dengan tabel (registry DTUI 'profil'). */
+  DTUI.onExport('profil', 'xlsx');
 }
 
 
@@ -1598,7 +1694,8 @@ function docMonitorView(){
   var head = pageHead('Monitor Dokumen',
     'Kondisi penyimpanan dokumen pelamar di <b>server pusat</b> (tabel files — dataURL base64 + checksum SHA-256). Status sesuai kondisi nyata yang terverifikasi; kegagalan preview karena jaringan/autentikasi <b>tidak</b> dicatat sebagai dokumen hilang.') +
     '<div class="between wrap mb-16"><span class="tiny muted">' + (d ? 'Terakhir dipindai: ' + esc(fmtDT(d.scannedAt)) : 'Memuat kondisi dokumen…') + '</span>' +
-    '<div class="row" style="gap:8px"><button class="btn btn-out btn-sm" data-action="docmon-verify" title="Hitung ulang SHA-256 seluruh berkas berisi; checksum kosong di-backfill; tidak cocok = CORRUPTED">' + I('shield') + ' Verifikasi Integritas</button>' +
+    '<div class="row" style="gap:8px">' + DT.toolbar('dokumen', { import: false }) +
+    '<button class="btn btn-out btn-sm" data-action="docmon-verify" title="Hitung ulang SHA-256 seluruh berkas berisi; checksum kosong di-backfill; tidak cocok = CORRUPTED">' + I('shield') + ' Verifikasi Integritas</button>' +
     '<button class="btn btn-out btn-sm" data-action="docmon-scan">' + I('refresh') + ' Segarkan</button></div></div>';
   if(!d){ setTimeout(function(){ docMonScan(true); }, 0); return head + '<div class="card"><div class="doc-loading"><div class="doc-spin"></div><div class="small muted mt-8">Memindai dokumen…</div></div></div>'; }
   var sum = d.summary || {};

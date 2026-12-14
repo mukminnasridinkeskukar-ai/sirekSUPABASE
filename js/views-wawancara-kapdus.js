@@ -104,7 +104,7 @@ function wawPenilaianView(){
   if(fUnit){ list = list.filter(function(l){ return lowonganUnitOf(l) === fUnit; }); }
   list = list.slice().sort(function(a,b){ return (b.wawancara.scores ? (b.wawancara.scores.at||0) : 1) - (a.wawancara.scores ? (a.wawancara.scores.at||0) : 0); });
   return pageHead('Penilaian Wawancara', 'Nilai kepribadian & loyalitas pada skala 1—10 per kriteria. Nilai akhir = ' + DB.settings.wWawancara.kepribadian + '% kepribadian + ' + DB.settings.wWawancara.loyalitas + '% loyalitas (×10).') +
-    '<div class="between wrap mb-16">' + unitFilterSelect('wa-unit2', fUnit) + '<span class="small muted">' + list.length + ' peserta</span></div>' +
+    '<div class="between wrap mb-16">' + unitFilterSelect('wa-unit2', fUnit) + '<span class="small muted">' + list.length + ' peserta</span>' + DT.toolbar('wawancara', { import: false }) + '</div>' +
     '<div class="card"><div class="table-wrap"><table class="tbl"><thead><tr><th>ID</th><th>Pelamar</th><th>Posisi</th><th>Unit/Penempatan</th><th>Kepribadian</th><th>Loyalitas</th><th>Akhir</th><th>Status</th><th></th></tr></thead><tbody>' +
     (list.length ? list.map(function(l){
       var u2 = DB.users.find(function(x){ return x.id === l.pelamarId; });
