@@ -78,13 +78,27 @@ window.SIREK_CONFIG = {
 |---|---|---|
 | **Disable sign-ups** | **OFF** (biarkan terbuka) | Registrasi mandiri pelamar adalah fitur SIREK. Pembatasan role tetap dijaga RLS + trigger (setiap pendaftar mandiri selalu ber-role `pelamar`). |
 | **Confirm email** / Enable email confirmation | **OFF** (disarankan) | Registrasi pelamar kini berjalan lewat RPC `sirek_daftar_pelamar` yang **langsung menandai akun terkonfirmasi** (`email_confirmed_at = now()`) dan membuka sesi via login biasa — alur tetap berfungsi apa pun posisi saklar ini. Tetap OFF agar sesuai ketentuan (tanpa verifikasi email) dan tidak membingungkan. |
+| **Password min length** | 8 | Paritas kebijakan versi asli. |
+| Site URL | URL **HTTPS produksi** — GitHub Pages (`https://USERNAME.github.io/sirek/`) **atau domain sendiri** (mis. via Vercel: `https://sirekv1.sdmdkdinkeskukar.org`) | Dasar tautan auth. |
+| Redirect URLs | tambahkan URL produksi di atas (dengan & tanpa trailing slash) | Anti open-redirect. |
 
 **Mekanisme registrasi pelamar (pembaruan):** setelah formulir Daftar dikirim, frontend memanggil RPC `sirek_daftar_pelamar` yang dalam **satu transaksi** membuat `auth.users` (terkonfirmasi, bcrypt server-side) + `auth.identities` + `users` (role dipaksa `pelamar`) + `profiles` + audit — gagal di langkah mana pun menggugurkan semuanya, sehingga mustahil ada akun Auth aktif tanpa profil. Email divalidasi formatnya dan ditolak bila sudah dipakai (tabel `users` maupun `auth.users`). Tidak ada verifikasi email dan tidak ada persetujuan superadmin; pembuatan akun staf tetap eksklusif Superadmin (tidak berubah).
 
-> **Catatan pembaruan berkas:** versi terbaru `02b-rpc-auth.sql`, `02-functions.sql`, `02c-rpc-cbt.sql`, dan `04-storage.sql` memakai `search_path = public, extensions` pada seluruh fungsi (mencegah error 42883 `gen_random_bytes does not exist`) dan fungsi registrasi lama `sirek_register_profile` digantikan `sirek_daftar_pelamar`. **Jalankan ulang keempat file tersebut** di SQL Editor — semuanya `create or replace`, aman menimpa definisi lama; ALTER FUNCTION manual yang sempat Anda lakukan menjadi tidak diperlukan lagi (berbahaya apabila sisa, tidak mengganggu).
-| **Password min length** | 8 | Paritas kebijakan versi asli. |
-| Site URL | URL GitHub Pages Anda (mis. `https://USERNAME.github.io/sirek/`) | Dasar tautan auth. |
-| Redirect URLs | tambahkan URL GitHub Pages (dengan & tanpa trailing slash) | Anti open-redirect. |
+> **Catatan pembaruan berkas:** versi terbaru `02b-rpc-auth.sql`, `02-functions.sql`, `02c-rpc-cbt.sql`, dan `04-storage.sql` memakai `search_path = public, extensions` pada seluruh fungsi (mencegah error 42883 `gen_random_bytes does not exist`) dan fungsi registrasi lama `sirek_register_profile` digantikan `sirek_daftar_pelamar`. **Jalankan ulang keempat file tersebut** di SQL Editor — semuanya `create or replace`, aman menimpa definisi lama; ALTER FUNCTION manual yang sempat Anda lakukan menjadi tidak diperlukan lagi (bila masih sisa, tidak mengganggu).
+
+### 4a. Wajib HTTPS — menangani error "not a secure context" di Console
+
+Aplikasi HANYA berfungsi bila diakses lewat **HTTPS**. Bila alamat di browser berbunyi **`Not secure`** (HTTP), Chrome memblokir seluruh fetch ke Supabase dengan pesan khas:
+
+> Access to fetch at 'https://<ref>.supabase.co/rest/v1/…' from origin '…' has been blocked by CORS policy: The request client is not a secure context and the resource is in more-private address space 'local'.
+
+Gejala: halaman tampil normal (landing, login tergambar), tetapi login gagal dan Console penuh `net::ERR_FAILED` pada `users_view`, `rpc/sirek_health`, dst. Penanganan berurutan:
+
+1. **Paksa HTTPS di hosting.** Vercel menerbitkan sertifikat otomatis untuk domain kustom — buka *Project → Settings → Domains*: pastikan status `Valid Configuration` dan aktifkan redirect HTTP → HTTPS. Bila masih `Invalid Configuration`, perbaiki DNS domain (CNAME ke `cname.vercel-dns.com`) sampai sertifikat terbit, lalu selalu akses `https://…`.
+2. **Cek DNS jaringan kantor.** Frasa *address space 'local'* berarti `*.supabase.co` di-resolve ke **IP privat/lokal** di jaringan tersebut (DNS firewall/intersepsi). Uji di komputer yang sama: `nslookup <ref>.supabase.co` — bila jawabannya `127.0.0.1`, `0.0.0.0`, atau IP `10.x`/`192.168.x`, minta admin jaringan mengizinkan domain `supabase.co`, atau sementara gunakan DNS publik (`1.1.1.1` / `8.8.8.8`). Uji banding cepat: buka aplikasi via hotspot HP — bila lancar, masalahnya di jaringan/DNS kantor, bukan di aplikasi.
+3. **Cocokkan Site URL & Redirect URLs** di Supabase (Authentication → URL Configuration) dengan domain HTTPS final, jangan versi HTTP.
+
+Aplikasi kini ikut membantu: bila dibuka via HTTP (bukan localhost), SIREK menampilkan peringatan jelas di layar — "Halaman ini harus dibuka via HTTPS…" — alih-alih hanya error console yang samar.
 
 ## 5. Storage (sudah dibuat oleh 04-storage.sql)
 

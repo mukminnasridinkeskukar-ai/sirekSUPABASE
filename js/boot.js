@@ -956,6 +956,16 @@ function qRestoreJSON(){
   (function(){
     if(!window.SirekSync || !SirekSync.enabled()) return;
     if(location.protocol === 'file:') return; /* offline lokal — tanpa fallback */
+    /* v2.1 DIAGNOSTIK: halaman via HTTP (bukan HTTPS/localhost) → bukan secure
+       context; Chrome memblokir seluruh fetch ke Supabase (CORS/PNA: "not a
+       secure context … more-private address space 'local'"). Beri peringatan
+       yang jelas di layar, bukan hanya error console. */
+    var _localhost = (location.hostname === 'localhost' || location.hostname === '127.0.0.1' || location.hostname === '[::1]');
+    if (location.protocol === 'http:' && !_localhost) {
+      var _httpsUrl = 'https://' + location.host + '/';
+      console.warn('SIREK: halaman dibuka via HTTP — bukan secure context. Chrome akan memblokir fetch ke Supabase. Buka via ' + _httpsUrl);
+      setTimeout(function(){ try { toast('Halaman ini harus dibuka via HTTPS agar dapat terhubung ke server. Buka ' + _httpsUrl, 'err'); } catch(e){} }, 600);
+    }
     var fails = 0, everOk = false, shown = false;
     try { shown = !!sessionStorage.getItem('sirek-failsafe-shown'); } catch(e){ shown = false; }
     function probe(){
