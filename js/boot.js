@@ -743,11 +743,10 @@ function qRestoreJSON(){
       /* v1.9.0 UBAC: reset filter manajemen pengguna */
       case 'us-reset': window._usQ = ''; window._usRole = ''; window._usUnit = ''; resetPage('us-list'); render(); break;
       case 'pp-reset': window._ppQ = ''; window._ppPendSt = ''; window._ppYear = ''; window._ppSort = 'nama-asc'; window._ppUnit = ''; render(); break;
-      case 'reset-data': confirmDialog('Reset seluruh data?', 'Seluruh pengguna, lamaran, nilai, notifikasi, dan audit log akan dikembalikan ke kondisi awal prototipe.', 'Reset Permanen', function(){
-          DB = seedDB(); saveDB(); DB.session = null; saveDB();
-          toast('Data direset ke kondisi awal.', 'ok');
-          location.hash = '#/login'; render();
-        }, true); break;
+      /* FIX AUDIT 14 Des 2026: aksi 'reset-data' DIHAPUS — sisa alat pengembangan
+         (seedDB prototipe + mass delete). Tombolnya sudah dihapus dari
+         Pengaturan; handler mati pun dikeluarkan agar tidak dapat dipanggil
+         dari konsol/tombol lama yang ter-cache Service Worker. */
       case 'publish-results': publishResults(); break;
       case 'unpublish': unpublishResults(); break;
       case 'del-notifs': clearNotifs(); break;

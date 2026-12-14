@@ -965,10 +965,12 @@ function settingsView(){
     '</div>' +
   '</div></div>' +
   '<div id="s-db-card">' + dbCardHtml() + '</div>' +
-  '<div class="card" style="border-color:var(--danger)"><div class="card-h"><h3 class="h-font" style="color:var(--danger)">' + I('alert') + ' Zona Berbahaya</h3></div><div class="card-b">' +
-    '<p class="small muted mb-12">Reset akan mengembalikan seluruh data (pengguna, lamaran, nilai, audit) ke kondisi awal prototipe. Gunakan hanya di lingkungan uji.</p>' +
-    '<button class="btn btn-dan" type="button" data-action="reset-data">' + I('refresh') + ' Reset Seluruh Data</button>' +
-  '</div></div>' +
+  /* FIX AUDIT 14 Des 2026: "Zona Berbahaya — Reset Seluruh Data" DIHAPUS.
+     Tombol ini sisa masa pengembangan: mengganti seluruh database dengan
+     seed prototipe (9 akun dummy) dan mengantrikan penghapusan massal data
+     produksi (shield hanya menahan bila >5 baris per tabel). Di sistem
+     rekrutmen produksi tidak ada kasus sah untuk aksi ini; pemulihan data
+     harus lewat backup/PITR Supabase dan dilakukan administrator teknis. */
   '</div>' +
   '<div class="mt-24" style="text-align:right"><button class="btn btn-pri btn-lg" type="submit">' + I('save') + ' Simpan Pengaturan</button></div>' +
   '</form>';

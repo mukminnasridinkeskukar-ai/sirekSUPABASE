@@ -108,14 +108,17 @@ using (bucket_id = 'template-dokumen' and sirek_storage_is_super());
 
 -- ============================================================
 -- KEBIJAKAN OBJEK — arsip-sirek (avatar milik sendiri; recycle superadmin)
+-- FIX AUDIT 14 Des 2026: kondisi lama `name like 'avatar/%'` membuka
+-- SELURUH foto profil semua akun ke semua pengguna terotentikasi. Foto
+-- avatar kini hanya dapat dibaca pemiliknya dan Superadmin (selaras dengan
+-- users_view yang hanya mengekspos kolom foto untuk diri sendiri/superadmin).
 -- ============================================================
 drop policy if exists "sirek arsip read" on storage.objects;
 create policy "sirek arsip read" on storage.objects for select to authenticated
 using (
   bucket_id = 'arsip-sirek'
   and (
-    (name like 'avatar/%')
-    or (name like 'avatar/' || sirek_storage_app_id()::text || '/%')
+    (name like 'avatar/' || sirek_storage_app_id()::text || '/%')
     or sirek_storage_is_super()
   )
 );

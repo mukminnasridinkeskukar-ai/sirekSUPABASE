@@ -119,6 +119,14 @@ declare
   ipk_ok boolean; pend jsonb; r jsonb; ipk numeric;
   fresh boolean; snap jsonb; pr record;
 begin
+  -- FIX AUDIT 14 Des 2026: INSERT ... ON CONFLICT DO UPDATE (upsert sinkron
+  -- klien) tetap menyalakan BEFORE INSERT trigger. Tanpa pemeriksaan ini,
+  -- PEMBARUAN baris lamaran yang sudah ada (autosave jawaban CBT, status
+  -- sanggah, dst.) oleh pemiliknya divalidasi ulang sebagai pengajuan BARU:
+  -- setelah jendela lowongan tertutup, setiap penyimpanan jawaban CBT gagal
+  -- dengan LAMARAN_WINDOW → jawaban peserta tidak pernah tersimpan.
+  -- Baris yang SUDAH ada = pembaruan sah → lanjutkan tanpa validasi pengajuan.
+  if exists (select 1 from lamaran where id = new.id) then return new; end if;
   if not sirek_has_role('pelamar') then return new; end if;      -- staf = tindakan admin
   if new.pelamar_id <> sirek_app_id() then return new; end if;   -- hanya baris sendiri
 
@@ -352,6 +360,10 @@ create trigger trg_sirek_guard_audit before insert or update on audit for each r
 exception when others then null; end $$;
 
 -- B7. Guard counter (validateCounterWrite): hanya 'lam', integer wajar.
+--     FIX AUDIT 14 Des 2026: non-superadmin kini juga WAJIB menaikkan nilai
+--     (monotonic) saat UPDATE — sebelumnya policy counters_write using(true)
+--     membolehkan siapa pun MENGATUR ULANG counter 'lam' (mis. ke 0), yang
+--     menghasilkan nomor lamaran L-xxxx duplikat di seluruh sistem.
 create or replace function sirek_guard_counter_write() returns trigger as $fn$
 begin
   if sirek_is_superadmin() then return new; end if;
@@ -360,6 +372,9 @@ begin
   end if;
   if new.value < 0 or new.value > 1000000 then
     raise exception 'COUNTER_VALIDATION: Nilai counter tidak valid.';
+  end if;
+  if tg_op = 'UPDATE' and new.value <= old.value then
+    raise exception 'COUNTER_VALIDATION: Counter nomor lamaran hanya boleh bertambah.';
   end if;
   return new;
 end $fn$ language plpgsql security definer set search_path = public, extensions;

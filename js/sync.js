@@ -708,12 +708,27 @@ function maybeUploadAvatar(u){
   return Promise.resolve();
 }
 
-function pushLamaranRow(l){
+function pushLamaranRow(l, retried){
   var row = TABLES.lamaran.toRow(l);
-  if (l.id !== undefined && !l.__isNew) { /* upsert — onConflict pk */ }
   return sb.from('lamaran').upsert(row, { onConflict: 'id' }).then(function (res) {
     if (res && res.error) throw res.error;
     return { ok: true };
+  }).catch(function (err) {
+    /* FIX AUDIT 14 Des 2026 (race nomor lamaran): nomor L-xxxx dialokasikan
+       dari counter lokal; dua perangkat bisa mengklaim nomor sama dan yang
+       kedua menabrak UNIQUE (lamaran_pkey). Sebelumnya baris dibuang
+       diam-diam oleh klasifikasi valRej → lamaran tampak "terkirim" padahal
+       tidak ada di server. Kini: naikkan counter, alokasikan nomor baru,
+       coba ulang (maks 3×) — lamaran tidak pernah hilang karena race.
+       Pembaruan baris lama (sudah punya submittedAt) tidak pernah dinomori
+       ulang agar riwayat tetap konsisten. */
+    var cls = codeOf(err);
+    if (cls.code === 'UNIQUE' && (retried || 0) < 3 && row.id && /^L-\d+$/.test(row.id) && !l.submittedAt) {
+      DB.counters.lam = Math.max(Number(DB.counters.lam || 0), parseInt(row.id.slice(2), 10)) + 1 + (retried || 0);
+      l.id = 'L-' + String(DB.counters.lam).padStart(4, '0');
+      return pushLamaranRow(l, (retried || 0) + 1);
+    }
+    throw err;
   });
 }
 
@@ -928,6 +943,27 @@ function execDelete(t, id){
     return sb.from('templates').delete().eq('key', id).then(function (res) {
       if (res.error) throw res.error;
       if (curT && curT.storagePath) storageRemove(BUCKETS.template, [curT.storagePath]).catch(function () {});
+      return { ok: true };
+    });
+  }
+  if (t === 'users') {
+    /* FIX AUDIT 14 Des 2026: DELETE pada tabel users dicabut dari
+       authenticated dan penghapusan akun wajib ikut membersihkan akun
+       Supabase Auth (auth.users + identities + sesi) serta objek fisik
+       dokumen di Storage. Lakukan via RPC sirek_admin_delete_user
+       (supabase/14-perbaikan-integritas.sql). Bila patch belum dijalankan
+       (RPC tidak ditemukan), fallback ke delete langsung — bila privilege
+       ditolak, error tampil jelas alih-alih diam-diam. */
+    return sb.rpc('sirek_admin_delete_user', { p_uid: id }).then(function (res) {
+      if (res && res.error) {
+        if (/PGRST202|Could not find the function|signature/i.test(errMsg(res.error))) {
+          return sb.from('users').delete().eq('id', id).then(function (res2) {
+            if (res2 && res2.error) throw res2.error;
+            return { ok: true, legacy: true };
+          });
+        }
+        throw res.error;
+      }
       return { ok: true };
     });
   }

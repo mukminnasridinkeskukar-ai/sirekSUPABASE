@@ -1415,7 +1415,7 @@ function panduanView(){
     ]), true) +
 
     acc(2, 'Membuat Akun & Masuk', ul([
-      'Buka halaman <b>Daftar</b> dari landing page, isi nama lengkap, email, dan kata sandi (minimal 6 karakter).',
+      'Buka halaman <b>Daftar</b> dari landing page, isi nama lengkap, email, dan kata sandi (minimal 8 karakter).',
       'Setelah akun dibuat, masuk melalui halaman <b>Masuk</b> dengan email dan kata sandi Anda.',
       'Gunakan <b>satu akun untuk satu orang</b>. Akun ganda untuk orang yang sama dapat menyebabkan kebingungan status lamaran.',
       'Kata sandi dapat diganti kapan saja di menu <b>Profil</b> → Ganti Kata Sandi. Foto profil juga dapat diunggah di menu yang sama.'

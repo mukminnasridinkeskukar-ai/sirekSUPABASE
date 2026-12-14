@@ -19,10 +19,36 @@
 
 -- ============================================================
 -- 0) KEBIJAKAN PRIVILEGE DASAR
+-- ------------------------------------------------------------------
+-- FIX AUDIT 14 Des 2026 (akar "data gagal tersimpan / tidak muncul"):
+-- versi sebelumnya hanya melakukan REVOKE ALL di bawah tanpa memberikan
+-- GRANT kembali untuk tabel inti. Privilege tabel-level adalah SYARAT
+-- terpisah dari RLS: tanpa GRANT, PostgREST menjawab 42501 "permission
+-- denied" pada SELURUH operasi lamaran/files/lowongan/audit/notifs/
+-- settings/counters/periode/formasi_master/templates — pull kosong dan
+-- push gagal diam-diam. Kini setiap tabel diberi privilege eksplisit;
+-- baris yang boleh disentuh TETAP ditentukan RLS di atasnya (defense
+-- in depth: privilege = "boleh bicara ke tabel", RLS = "baris mana").
 -- ============================================================
 revoke all on all tables in schema public from anon, authenticated;
 revoke all on all sequences in schema public from anon, authenticated;
 grant usage on schema public to anon, authenticated;
+
+-- ---------- GRANT tabel inti (authenticated) — baris tetap diatur RLS ----------
+grant select, insert, update, delete on
+  profiles, periode, lamaran, files, notifs, audit,
+  settings, counters, formasi_master, templates, lowongan
+  to authenticated;
+-- users: baca/update kolom terbatas diatur di §4 (Keanggotaan Kolom);
+-- INSERT & DELETE users tetap dicabut — registrasi via RPC
+-- sirek_daftar_pelamar, pembuatan/hapus akun via RPC admin (SECURITY DEFINER).
+grant select on users to authenticated;
+-- tabel pendukung: baca sesuai RLS masing-masing
+grant select on files_recycle, questions_backup, backup_log,
+  application_status_history, document_access_logs to authenticated;
+grant insert on document_access_logs to authenticated;   -- policy dal_insert
+-- anon (tamu publik): hanya yang memang publik — landing page & status sistem
+grant select on lowongan, settings, counters to anon;
 
 -- ============================================================
 -- 1) HELPER keanggotaan kolom yang aman (dipakai view)

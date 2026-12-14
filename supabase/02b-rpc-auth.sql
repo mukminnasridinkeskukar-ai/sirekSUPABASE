@@ -235,8 +235,13 @@ begin
 end $fn$ language plpgsql security definer set search_path = public, extensions;
 
 -- Pembaruan akun oleh Superadmin via kelola pengguna (nama/role/units/aktif/foto)
+-- FIX AUDIT 14 Des 2026: perubahan email kini DISINKRONKAN ke Supabase Auth
+-- (auth.users.email + auth.identities email). Sebelumnya hanya users.email
+-- yang berubah, sehingga login tetap memakai email lama dan baris users
+-- menampilkan email yang tidak pernah bisa dipakai masuk.
 create or replace function sirek_user_admin_upsert(p_row jsonb) returns jsonb as $fn$
-declare u users; rs text[]; cur_rs jsonb;
+declare u users; rs text[]; cur_rs jsonb; au uuid; new_email text; old_email text;
+        v_idata jsonb; v_ins_provider boolean; v_ins_email boolean;
 begin
   if not sirek_is_superadmin() then
     raise exception 'USERS_WRITE_FORBIDDEN: Perubahan akun hanya dapat dilakukan melalui menu Profil dan Registrasi resmi.';
@@ -249,9 +254,19 @@ begin
      or exists (select 1 from unnest(rs) x where x not in ('pelamar','operator','penguji','wawancara','kapdus','superadmin')) then
     raise exception 'ROLES_INVALID: Kombinasi role tidak valid — maksimal 3 role per pengguna dan hanya role resmi yang diperbolehkan.';
   end if;
+  select email into old_email from users where id = p_row->>'id';
+  new_email := lower(btrim(coalesce(p_row->>'email', old_email, '')));
+  if new_email = '' then new_email := old_email; end if;
+  if new_email is distinct from old_email then
+    -- Email baru tidak boleh sudah dipakai akun lain di users maupun auth.users
+    if exists (select 1 from users where lower(email) = new_email and id <> p_row->>'id')
+       or exists (select 1 from auth.users where lower(email) = new_email and id <> (select auth_uid from users where id = p_row->>'id')) then
+      raise exception '409: Email sudah dipakai akun lain.';
+    end if;
+  end if;
   update users set
     name      = coalesce(p_row->>'name', name),
-    email     = coalesce(p_row->>'email', email),
+    email     = new_email,
     role      = coalesce(p_row->>'role', role),
     active    = coalesce((p_row->>'active')::boolean, active),
     foto      = p_row->>'foto',
@@ -261,7 +276,26 @@ begin
   where id = p_row->>'id'
   returning * into u;
   if not found then raise exception 'NO_USER: Pengguna tidak ditemukan.'; end if;
-  perform sirek_log_event('UPDATE_USER', u.email, 'Akun diperbarui Superadmin — role: ' || array_to_string(rs, ', ') || ' · ' || case when u.active then 'aktif' else 'nonaktif' end);
+  -- Sinkronkan perubahan email ke akun Auth (identitas login ikut berubah)
+  if new_email is distinct from old_email then
+    select auth_uid into au from users where id = u.id;
+    if au is not null then
+      update auth.users set email = new_email, updated_at = now() where id = au;
+      -- auth.identities.email dapat berupa kolom GENERATED (Supabase baru):
+      -- identifikasi dulu; bila generated, identity_data yang diubah.
+      select exists (select 1 from information_schema.columns
+                     where table_schema = 'auth' and table_name = 'identities'
+                       and column_name = 'email' and is_generated = 'ALWAYS') into v_ins_email;
+      if v_ins_email then
+        update auth.identities set identity_data = jsonb_set(identity_data, '{email}', to_jsonb(new_email))
+        where user_id = au and provider = 'email';
+      else
+        update auth.identities set email = new_email where user_id = au and provider = 'email';
+      end if;
+    end if;
+  end if;
+  perform sirek_log_event('UPDATE_USER', u.email, 'Akun diperbarui Superadmin — role: ' || array_to_string(rs, ', ') || ' · ' || case when u.active then 'aktif' else 'nonaktif' end
+    || case when new_email is distinct from old_email then ' · email diubah: ' || coalesce(old_email,'-') || ' → ' || new_email else '' end);
   return json_build_object('ok', true);
 end $fn$ language plpgsql security definer set search_path = public, extensions;
 

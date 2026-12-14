@@ -121,7 +121,7 @@ function registerHTML(){
       '<div class="field"><label>Nama Lengkap <span class="f-req">*</span></label><input class="input" id="rg-name" placeholder="Sesuai KTP / ijazah" required><div class="f-err" id="rg-name-err"></div></div>' +
       '<div class="field"><label>Email <span class="f-req">*</span></label><input class="input" id="rg-email" type="email" placeholder="email@aktif.anda" required><div class="f-err" id="rg-email-err"></div></div>' +
       '<div class="field"><label>Nomor WhatsApp <span class="f-req">*</span></label><input class="input" id="rg-phone" placeholder="08xx-xxxx-xxxx" required><div class="f-err" id="rg-phone-err"></div></div>' +
-      '<div class="form-grid"><div class="field"><label>Kata Sandi <span class="f-req">*</span></label><input class="input" id="rg-pass" type="password" placeholder="Min. 6 karakter" required><div class="f-err" id="rg-pass-err"></div></div>' +
+      '<div class="form-grid"><div class="field"><label>Kata Sandi <span class="f-req">*</span></label><input class="input" id="rg-pass" type="password" placeholder="Min. 8 karakter" required><div class="f-err" id="rg-pass-err"></div></div>' +
       '<div class="field"><label>Ulangi Sandi <span class="f-req">*</span></label><input class="input" id="rg-pass2" type="password" placeholder="Ulangi kata sandi" required><div class="f-err" id="rg-pass2-err"></div></div></div>' +
       '<label class="check-row mb-16"><input type="checkbox" id="rg-agree"><span>Saya menyatakan seluruh data dan dokumen yang saya isikan adalah <b>benar dan dapat dipertanggungjawabkan</b>, serta bersedia mengikuti seluruh tahapan seleksi.</span></label>' +
       '<div class="f-err" id="rg-agree-err"></div>' +

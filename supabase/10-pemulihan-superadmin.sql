@@ -25,7 +25,12 @@
 do $$
 declare
   -- >>> WAJIB DIGANTI SEBELUM DIJALANKAN DI PRODUKSI <<<
-  v_sandi text := 'Aida2007###';
+  -- FIX KEAMANAN (audit 14 Des 2026): sandi lama sempat tertulis di berkas ini
+  -- dan di repositori publik → dianggap BOCOR. Skrip kini MENOLAK dijalankan
+  -- selama sandi masih placeholder; isi sandi baru yang kuat di baris bawah,
+  -- lalu setelah login segera ganti lagi lewat Profil (sandinya mungkin sudah
+  -- sempat dipakai orang lain selama masa ekspos).
+  v_sandi text := 'GANTI-SANDI-SEBELUM-RUN';
 
   v_email text := lower('superadmin@sirek.go.id');
   v_nama  text := 'Superadmin SIREK';
@@ -37,6 +42,10 @@ declare
   v_baris_lain   int;
   v_rt_tipe       text;
 begin
+  -- Pengaman: jangan jalankan dengan sandi placeholder / sandi yang pernah bocor.
+  if v_sandi in ('GANTI-SANDI-SEBELUM-RUN', 'Aida2007###') then
+    raise exception 'AMAN-TERHENTI: ganti v_sandi dengan kata sandi baru yang kuat sebelum menjalankan skrip pemulihan ini (sandi lama sudah ter-ekspose di repositori).';
+  end if;
   -- ---------- 1) Pastikan akun Supabase Auth ada ----------
   select id into au from auth.users where lower(email) = v_email limit 1;
 
