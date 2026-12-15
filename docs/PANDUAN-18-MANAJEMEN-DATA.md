@@ -58,7 +58,8 @@ impor/tambah; hanya statistik + ekspor.
 
 ## Verifikasi cepat pasca-deploy
 
-1. Muat halaman 2× hingga SW `sirek-v69-supabase` aktif.
+1. Muat halaman 2× hingga SW `sirek-v70-supabase` aktif (v2.2.1 ke atas; di
+   v2.2.0 nama cache masih `sirek-v69-supabase`).
 2. Login Superadmin → tiap menu: kartu statistik & grafik tampil dari data
    nyata; tombol Excel/CSV/PDF mengunduh berkas yang terbuka mulus.
 3. Template CSV → isi 2–3 baris → Upload Massal CSV → periksa pratinjau,

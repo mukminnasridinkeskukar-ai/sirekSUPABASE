@@ -60,7 +60,7 @@
        UNIQUE (race dua perangkat); (3) tombol dev "Reset Seluruh Data"
        dihapus; (4) teks validasi sandi 8 karakter diselaraskan.
    PATCH DATABASE WAJIB JALAN DULU: supabase/14-perbaikan-integritas.sql. */
-var CACHE = 'sirek-v69-supabase';
+var CACHE = 'sirek-v70-supabase';
 var SHELL = [
   './',
   './index.html',
@@ -161,7 +161,14 @@ self.addEventListener('fetch', function (e) {
           caches.open(CACHE).then(function (c) { c.put(req, copy); });
         }
         return res;
-      }).catch(function () { return hit; });
+      }).catch(function () {
+        /* v2.2.1 FIX: cache-miss + jaringan gagal (offline / sertifikat / DNS).
+           respondWith WAJIB menerima Response — mengembalikan `hit` yang
+           undefined melempar "Failed to convert value to 'Response'" di
+           console dan request mati net::ERR_FAILED tanpa fallback apa pun. */
+        if (hit) return hit;
+        return new Response('SIREK — sumber daya tidak dapat dimuat (perangkat sedang offline).', { status: 504, statusText: 'Offline', headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+      });
     })
   );
 });

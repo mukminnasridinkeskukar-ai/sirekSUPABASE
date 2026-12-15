@@ -954,17 +954,25 @@ function qRestoreJSON(){
       if(h === '#/pelamar/ujian') return; /* CBT berlangsung: JANGAN ganggu */
       if(shown) return;                   /* anti-loop: sekali per sesi */
       var done = false;
-      var ctl = null;
-      try { ctl = new AbortController(); } catch(e){ ctl = null; }
-      var to = ctl ? setTimeout(function(){ if(!done){ done = true; try{ ctl.abort(); }catch(e){} fail(); } }, 8000) : null;
-      fetch('api/health', { method:'GET', cache:'no-store', signal: ctl ? ctl.signal : undefined })
-        .then(function(r){
-          if(to) clearTimeout(to);
-          if(done) return; done = true;
-          everOk = true; fails = 0;      /* respons apa pun (termasuk 500) = server HIDUP */
+      var to = setTimeout(function(){ if(!done){ done = true; fail(); } }, 8000);
+      /* v2.2.1: probe lewat RPC Supabase di dalam halaman (SirekSync.probeHealth),
+         BUKAN GET api/health ke origin sendiri — endpoint itu tidak ada di
+         GitHub Pages; kegagalannya (404, bahkan ERR_CERT_* saat sertifikat
+         domain baru belum terbit) memenuhi console dan menghalangi
+         health-check hosting statis. */
+      function onProbe(h){
+        if(to) clearTimeout(to);
+        if(done) return; done = true;
+        if(h && h.db && h.db.reachable){
+          everOk = true; fails = 0;
           if(document.getElementById('failsafe-overlay')) removeFailsafe();
-        })
-        .catch(function(){ if(to) clearTimeout(to); if(!done){ done = true; fail(); } });
+        } else fail();
+      }
+      function probeFail(){
+        if(!done){ done = true; if(to) clearTimeout(to); fail(); }
+      }
+      try { SirekSync.probeHealth(true).then(onProbe, probeFail); }
+      catch(e){ probeFail(); }
     }
     function fail(){
       /* HTTP error bukan mati; hanya network error (fetch throw/abort) dihitung */

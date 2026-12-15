@@ -78,3 +78,41 @@ Jika halaman **Settings → Pages** menampilkan pesan tersebut, repo masih **Pri
 2. Di penyedia domain, buat `CNAME` → `USERNAME.github.io` (nilai persis ditampilkan GitHub).
 3. Tambahkan domain baru ke **Supabase → Authentication → Redirect URLs**.
 4. Isi `window.SIREK_CONFIG` tetap sama (tidak ada konfigurasi hosting di kode).
+
+### 7.1 Mengganti domain (mis. `sirekv1.` → `sirek.`)
+
+Urutan aman agar pengguna tidak terlama tidak dilayani:
+
+1. **Settings → Pages → Custom domain** → ganti ke domain baru (mis.
+   `sirek.sdmkdinkeskukar.org`) → **Save**. GitHub menerbitkan sertifikat
+   Let's Encrypt untuk nama itu (±5–30 menit; selama itu HTTPS akan gagal).
+2. **Setelah** panel Pages menandai DNS check sukses, baru ubah record DNS di
+   penyedia domain: CNAME `sirek` → `USERNAME.github.io`. Record lama
+   `sirekv1` boleh dihapus setelah peralihan selesai.
+3. Aktifkan **Enforce HTTPS** begitu tombolnya tersedia.
+4. **Supabase → Authentication → URL Configuration**: Site URL dan Redirect
+   URLs diganti ke `https://sirek.sdmkdinkeskukar.org` — tanpa ini tautan
+   verifikasi email/reset sandi masih menunjuk domain lama dan ditolak.
+
+### 7.2 Error `ERR_CERT_COMMON_NAME_INVALID` di console
+
+Gejala: halaman masih tampil (dilayani cache Service Worker) tetapi console
+penuh `net::ERR_CERT_COMMON_NAME_INVALID` pada `/api/health`/`js/*` dan
+`net::ERR_FAILED` + `Failed to convert value to 'Response'` di `sw.js`.
+Penyebab, berurutan:
+
+1. **Sertifikat untuk nama baru belum terbit** — GitHub menyajikan sertifikat
+   milik nama lain → semua koneksi jaringan baru ditolak peramban. Cek
+   Settings → Pages: bila masih "HTTPS unavailable / certificate not yet
+   issued", tunggu dan jangan aktifkan apa pun sebelum terbit.
+2. **Domain belum disimpan di Settings → Pages** (atau masih domain lama) —
+   GitHub tidak akan pernah menerbitkan sertifikat untuk nama yang tidak
+   terdaftar. Simpan dulu, baru cek DNS.
+3. **DNS ganda** — record `sirek` menunjuk dua tujuan (sisa A record / CNAME
+   flattening ke host lama seperti Vercel). Pastikan TEPAT SATU record:
+   CNAME `sirek` → `USERNAME.github.io`. Uji: `nslookup sirek.sdmkdinkeskukar.org`.
+4. **Build lama masih terdeploy** — gejalanya file `js/08-boot.js`,
+   `js/10-grcode.js`, `js/11-autosave.js` diminta (tidak ada di paket v2.2.x).
+   Hapus seluruh isi repo, unggah penuh isi paket terbaru (termasuk `CNAME`
+   dan `.nojekyll`), tunggu build ±1 menit, muat halaman 2× hingga SW
+   `sirek-v70-supabase` aktif.
