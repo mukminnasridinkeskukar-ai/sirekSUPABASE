@@ -68,7 +68,9 @@ var IC = {
   zoomout:'<circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/><line x1="8" y1="11" x2="14" y2="11"/>',
   rotate:'<polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/>',
   /* v1.7.0: kartu identitas — menu Profil Pelamar (superadmin) */
-  idcard:'<rect x="2" y="4" width="20" height="16" rx="2"/><circle cx="8.5" cy="11" r="2.5"/><path d="M4.5 17c.6-1.8 2.1-3 4-3s3.4 1.2 4 3"/><line x1="15.5" y1="9" x2="19.5" y2="9"/><line x1="15.5" y1="12.5" x2="19.5" y2="12.5"/><line x1="15.5" y1="16" x2="17.5" y2="16"/>'
+  idcard:'<rect x="2" y="4" width="20" height="16" rx="2"/><circle cx="8.5" cy="11" r="2.5"/><path d="M4.5 17c.6-1.8 2.1-3 4-3s3.4 1.2 4 3"/><line x1="15.5" y1="9" x2="19.5" y2="9"/><line x1="15.5" y1="12.5" x2="19.5" y2="12.5"/><line x1="15.5" y1="16" x2="17.5" y2="16"/>',
+  /* v2.3.0: modul Pengumuman — ikon megafon (menu semua akun) */
+  mega:'<path d="M3 10v4a1 1 0 0 0 1 1h2l4 4a1 1 0 0 0 1.7-.7V5.7A1 1 0 0 0 10 5l-4 4H4a1 1 0 0 0-1 1z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9.5 9.5 0 0 1 0 13"/>'
 };
 function I(name, cls){
   return '<svg class="ic ' + (cls||'') + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (IC[name]||IC.info) + '</svg>';
@@ -1239,6 +1241,8 @@ function navItemsFor(role){
     items.push({p:'#/admin/hasil', t:'10. Publikasi Hasil', i:'send'});
     items.push({s:'Sistem'});
     items.push({p:'#/admin/pengaturan', t:'Pengaturan', i:'sliders'});
+    /* v2.3.0 MODUL PENGUMUMAN: pengelolaan eksklusif Superadmin */
+    items.push({p:'#/admin/pengumuman', t:'Kelola Pengumuman', i:'mega'});
     items.push({p:'#/audit', t:'Audit Log', i:'list'});
     items.push({s:'Lainnya'});
     /* v1.7.0: PROFIL PELAMAR — pusat pemantauan biodata seluruh pelamar.
@@ -1246,6 +1250,9 @@ function navItemsFor(role){
       otorisasi ditegakkan pula di backend (route guard + endpoint ekspor). */
     items.push({p:'#/admin/profil-pelamar', t:'Profil Pelamar', i:'idcard'});
   }
+  /* v2.3.0 MODUL PENGUMUMAN: satu menu untuk SELURUH role (badge belum-baca
+     diisi modul js/announcements.js via SirekAnn.unreadCount()). */
+  items.push({p:'#/pengumuman', t:'Pengumuman', i:'mega'});
   items.push({p:'#/notifikasi', t:'Notifikasi', i:'bell'});
   items.push({p:'#/profil', t:'Profil Akun', i:'user'});
   return items;
@@ -1279,7 +1286,10 @@ function shellHTML(content, title, activeHash){
   var navs = navItemsFor(rAct).map(function(it){
     if(it.s) return '<div class="nav-section">' + it.s + '</div>';
     var act = activeHash === it.p ? ' active' : '';
-    var badge = (it.p === '#/notifikasi' && unread) ? '<span class="nav-badge">' + unread + '</span>' : '';
+    /* v2.3.0: badge belum-baca Notifikasi + Pengumuman (dari SirekAnn) */
+    var annUnread = (it.p === '#/pengumuman' && window.SirekAnn && SirekAnn.unreadCount()) ? SirekAnn.unreadCount() : 0;
+    var badge = (it.p === '#/notifikasi' && unread) ? '<span class="nav-badge">' + unread + '</span>'
+              : (annUnread ? '<span class="nav-badge">' + annUnread + '</span>' : '');
     return '<a class="nav-link' + act + '" href="' + it.p + '">' + I(it.i) + it.t + badge + '</a>';
   }).join('');
   return '<div class="app-shell">' +

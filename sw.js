@@ -60,7 +60,7 @@
        UNIQUE (race dua perangkat); (3) tombol dev "Reset Seluruh Data"
        dihapus; (4) teks validasi sandi 8 karakter diselaraskan.
    PATCH DATABASE WAJIB JALAN DULU: supabase/14-perbaikan-integritas.sql. */
-var CACHE = 'sirek-v70-supabase';
+var CACHE = 'sirek-v71-supabase';
 var SHELL = [
   './',
   './index.html',
@@ -76,6 +76,7 @@ var SHELL = [
   './js/views-penguji.js',
   './js/views-wawancara-kapdus.js',
   './js/views-superadmin.js',
+  './js/announcements.js',
   './js/data-tools.js',
   './js/data-tools-ui.js',
   './js/sync.js',
