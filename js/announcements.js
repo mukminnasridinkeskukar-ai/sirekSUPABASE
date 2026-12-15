@@ -1,11 +1,14 @@
 /* ==================================================================
-   js/announcements.js — MODUL PENGUMUMAN (SIREK v2.3.0, tambahan baru)
+   js/announcements.js — MODUL PENGUMUMAN (SIREK v2.3.1, tambahan baru)
    ------------------------------------------------------------------
    Fitur TAMBAHAN di atas sistem yang sudah berjalan — tidak mengubah,
    menghapus, atau membangun ulang modul apa pun:
    - Semua akun  : halaman #/pengumuman (kartu, filter prioritas & status
                    baca, detail, lampiran PDF view-only), badge belum-baca
                    di sidebar, panel "Pengumuman Terbaru" pada dashboard.
+   - Publik      : v2.3.1 — pengumuman ber-flag "publik" (patch 19) tampil
+                   juga di LANDING PAGE sebelum login (bagian Pengumuman
+                   Resmi); lampiran PDF tetap privat (harus login).
    - Superadmin  : halaman #/admin/pengumuman (buat/edit/terbitkan/arsip/
                    hapus, upload PDF, statistik pembacaan).
    - Data       : Supabase PostgreSQL (tabel announcements +
@@ -18,8 +21,10 @@
                    di viewer dalam aplikasi, tanpa tombol unduh dan tanpa
                    URL publik permanen.
    - Keamanan   : ditegakkan server-side oleh RLS patch 18 (baca sesuai
-                   sasaran role; kelola hanya superadmin). Role memakai
-                   identitas SIREK yang sudah ada — tidak ada role baru.
+                   sasaran role; kelola hanya superadmin) + patch 19
+                   (pengunjung anon hanya melihat terbit + waktu publikasi
+                   tiba + flag is_public). Role memakai identitas SIREK
+                   yang sudah ada — tidak ada role baru.
    ================================================================== */
 
 (function () {
@@ -75,9 +80,14 @@
   }
   function statusBadge(a) { return '<span class="badge ' + (STATUS_BADGE[a.status] || 'b-gray') + '">' + (STATUS_LABEL[a.status] || a.status) + '</span>'; }
 
-  /* ---------- Data layer (Supabase, sesuai E.8) ---------- */
+  /* ---------- Data layer (Supabase, sesuai E.8) ----------
+     Pengunjung anon (belum login, landing page) memakai jalur yang sama:
+     tanpa sesi, klien Supabase memakai role anon dan RLS patch 19 hanya
+     mengembalikan pengumuman terbit + is_public. Catatan baca hanya
+     diambil bila pengguna sudah login. */
   function fetchVisible() {
-    var c = sb(); if (!c || !me()) return Promise.resolve();
+    var c = sb(); if (!c) return Promise.resolve();
+    var u = me();
     return c.from('announcements')
       .select('*')
       .order('published_at', { ascending: false, nullsFirst: false })
@@ -86,9 +96,10 @@
       .then(function (r) {
         if (r.error) { console.warn('[Pengumuman] gagal memuat:', r.error.message); return; }
         S.items = r.data || [];
+        if (!u) { S.reads = {}; S.loaded = true; S.fetchedAt = Date.now(); return; }
         return c.from('announcement_reads')
           .select('announcement_id,read_at')
-          .eq('user_id', me().id)
+          .eq('user_id', u.id)
           .then(function (r2) {
             S.reads = {};
             (r2.data || []).forEach(function (x) { S.reads[x.announcement_id] = x.read_at; });
@@ -97,13 +108,18 @@
       });
   }
   function ensureData() {
-    if (!sb() || !me()) return Promise.resolve();
+    if (!sb()) return Promise.resolve();
+    var h = location.hash || '#/';
+    if (!me() && h !== '#/' && h !== '#') return Promise.resolve();   /* anon hanya di landing */
     if (S.loaded && Date.now() - S.fetchedAt < 30000) return Promise.resolve();
     return fetchVisible();
   }
   function refreshData() { return fetchVisible(); }
 
   function visibleItems() { return S.items.filter(isPublished); }
+  /* Layak tampil di landing publik (patch 19): terbit + waktu tiba + flag publik.
+     Penegakan sesungguhnya ada di RLS server; ini penyaring tampilan klien. */
+  function isPublicItem(a) { return isPublished(a) && a.is_public !== false; }
   function unreadCount() {
     return visibleItems().filter(function (a) { return !S.reads[a.id]; }).length;
   }
@@ -171,6 +187,35 @@
     return t.length > 180 ? t.slice(0, 177) + '…' : t;
   }
 
+  /* ---------- Panel landing publik (v2.3.1, patch 19: tampil sebelum login) ----------
+     Mengisi <div id="ann-publik"> pada bagian "Pengumuman Resmi" landing page.
+     Seksi disembunyikan bila belum ada pengumuman publik — landing page
+     tampil persis seperti sebelumnya. */
+  var PUB_MAX = 4;
+  function publikCardsHTML() {
+    var list = visibleItems().filter(function (a) { return isPublicItem(a); }).slice(0, PUB_MAX);
+    if (!list.length) return '';
+    return list.map(function (a) {
+      var p = PRI[a.priority] || PRI.biasa;
+      return '<div class="card ann-card ' + p.cls + '"><div class="card-b">' +
+        priBadge(a) +
+        '<h4 style="margin:10px 0 4px">' + esc(a.title) + '</h4>' +
+        '<div class="muted" style="font-size:.9rem;min-height:40px">' + esc(summaryOf(a.content)) + '</div>' +
+        '<div class="between mt-8" style="flex-wrap:wrap;gap:6px"><span class="small muted">' + I('clock') + ' ' + fmtDT(a.published_at || a.created_at) + '</span>' +
+        '<button class="btn btn-pri btn-sm" data-ann-open="' + a.id + '">Baca Selengkapnya</button></div>' +
+      '</div></div>';
+    }).join('');
+  }
+  function fillLanding() {
+    var sec = document.getElementById('pengumuman');
+    var el = document.getElementById('ann-publik');
+    if (!el || !sec) return;
+    var html = publikCardsHTML();
+    if (!html) { sec.style.display = 'none'; return; }   /* tanpa pengumuman publik → landing polos seperti sebelumnya */
+    sec.style.display = '';
+    el.innerHTML = html;
+  }
+
   /* ---------- Halaman PENGUMUMAN (semua akun, C/B) ---------- */
   function pengumumanView() {
     return pageHead('Pengumuman', 'Pengumuman resmi Dinas Kesehatan Kabupaten Kutai Kartanegara untuk akun Anda.') +
@@ -225,23 +270,33 @@
     updateBadgeDOM();
   }
 
-  /* ---------- Detail pengumuman (modal, tandai dibaca) ---------- */
+  /* ---------- Detail pengumuman (modal, tandai dibaca) ----------
+     Pengunjung anon (landing): tanpa sasaran/status-baca; lampiran
+     mengarahkan ke halaman masuk karena Storage tetap privat. */
   function openDetail(id) {
     var a = S.items.find(function (x) { return x.id === id; });
     if (!a) { toast('Pengumuman tidak ditemukan — muat ulang halaman.', 'warn'); return; }
-    markRead(id);
+    var anon = !me();
+    if (!anon) markRead(id);
     openModal({
       title: priBadge(a) + ' ' + esc(a.title),
       body:
         '<div class="small muted mb-8">' + I('clock') + ' ' + fmtDT(a.published_at || a.created_at) +
-        ' · Sasaran: ' + esc(recipientsText(recipientsOf(a))) +
-        ' · <span class="badge ' + (S.reads[id] ? 'b-gray' : 'b-em') + '">' + (S.reads[id] ? 'Sudah dibaca' : 'Baru') + '</span></div>' +
+        (anon ? '' :
+          ' · Sasaran: ' + esc(recipientsText(recipientsOf(a))) +
+          ' · <span class="badge ' + (S.reads[id] ? 'b-gray' : 'b-em') + '">' + (S.reads[id] ? 'Sudah dibaca' : 'Baru') + '</span>') +
+        '</div>' +
         '<div style="white-space:pre-wrap;line-height:1.65">' + esc(a.content) + '</div>' +
-        (a.attachment_name ? '<div class="callout mt-16">' + I('folder') + '<div><b>Lampiran PDF:</b> ' + esc(a.attachment_name) +
+        (a.attachment_name ?
+          '<div class="callout mt-16">' + I('folder') + '<div><b>Lampiran PDF:</b> ' + esc(a.attachment_name) +
           (a.attachment_size ? ' (' + Math.ceil(a.attachment_size / 1024) + ' KB)' : '') +
           '<div class="small muted">Dokumen hanya dapat dibaca di dalam aplikasi — tidak tersedia unduhan.</div>' +
-          '<button class="btn btn-pri btn-sm mt-8" data-ann-pdf="' + a.id + '">' + I('eye') + ' LIHAT DOKUMEN</button></div></div>' : ''),
-      footer: '<div class="modal-f"><button class="btn btn-out" data-action="modal-close">Tutup</button></div>'
+          (anon
+            ? '<div class="small muted mt-8">' + I('lock') + ' Masuk ke akun Anda untuk melihat dokumen lampiran.</div>'
+            : '<button class="btn btn-pri btn-sm mt-8" data-ann-pdf="' + a.id + '">' + I('eye') + ' LIHAT DOKUMEN</button>') +
+          '</div></div>' : ''),
+      footer: '<div class="modal-f">' + (anon ? '<button class="btn btn-pri" data-nav="#/login">Masuk ke Akun</button>' : '') +
+        '<button class="btn btn-out" data-action="modal-close">Tutup</button></div>'
     });
   }
 
@@ -249,6 +304,7 @@
   function openPdf(id) {
     var a = S.items.find(function (x) { return x.id === id; });
     if (!a || !a.attachment_path) { toast('Lampiran tidak tersedia.', 'warn'); return; }
+    if (!me()) { toast('Masuk ke akun Anda untuk melihat dokumen lampiran.', 'warn'); nav('#/login'); return; }   /* Storage tetap privat */
     var c = sb();
     if (!c) { toast('Koneksi Supabase belum siap.', 'err'); return; }
     markRead(id);
@@ -311,7 +367,9 @@
         acts.push('<button class="btn btn-ghost btn-sm" data-ann-act="edit" data-ann-id="' + a.id + '">Edit</button>');
         acts.push('<button class="btn btn-dan btn-sm" data-ann-act="hapus" data-ann-id="' + a.id + '">Hapus</button>');
         return '<tr>' +
-          '<td><b>' + esc(a.title) + '</b>' + (a.attachment_name ? '<div class="small muted">' + I('folder') + ' ' + esc(a.attachment_name) + '</div>' : '') + '</td>' +
+          '<td><b>' + esc(a.title) + '</b>' +
+          (a.is_public !== false ? ' <span class="badge b-purple" title="Tampil juga di landing page publik">' + I('mega') + ' Publik</span>' : '') +
+          (a.attachment_name ? '<div class="small muted">' + I('folder') + ' ' + esc(a.attachment_name) + '</div>' : '') + '</td>' +
           '<td>' + priBadge(a) + '</td>' +
           '<td class="small">' + esc(recipientsText(recipientsOf(a))) + '</td>' +
           '<td>' + statusBadge(a) + '</td>' +
@@ -376,7 +434,8 @@
         '<div class="chip-row">' +
           '<label class="chip-opt"><input type="radio" name="ann-status" value="draft"' + (a.status !== 'terbit' ? ' checked' : '') + '> <b>Draft</b> — hanya Superadmin</label>' +
           '<label class="chip-opt"><input type="radio" name="ann-status" value="terbit"' + (a.status === 'terbit' ? ' checked' : '') + '> <b>Terbit</b> — tampil pada sasaran (waktu publikasi otomatis)</label>' +
-        '</div>',
+        '</div>' +
+        '<label class="chip-opt mt-16"><input type="checkbox" id="ann-public"' + (a.is_public !== false ? ' checked' : '') + '> <b>Tampilkan di halaman publik</b> — muncul juga di landing page sebelum login</label>',
       okText: 'Simpan',
       onOk: function () { saveForm(); return false; }  /* modal ditutup manual setelah sukses */
     });
@@ -412,10 +471,11 @@
     });
     return out;
   }
-  function buildPayload(title, content, priority, recipients, status, prev) {
+  function buildPayload(title, content, priority, recipients, status, prev, isPublic) {
     var p = {
       title: title, content: content, priority: priority,
-      recipient_roles: recipients, status: status
+      recipient_roles: recipients, status: status,
+      is_public: isPublic !== false   /* v2.3.1: landing publik (patch 19) */
     };
     if (status === 'terbit' && !(prev && prev.published_at)) p.published_at = iso(new Date()); /* publikasi otomatis */
     return p;
@@ -429,6 +489,7 @@
     var recipients = collectRecipients();
     var status = (stEl && stEl.value) || 'draft';
     var delFile = !!(document.getElementById('ann-file-del') && document.getElementById('ann-file-del').checked);
+    var isPublic = !!(document.getElementById('ann-public') && document.getElementById('ann-public').checked);
 
     var err = null;
     if (title.length < 4) err = 'Judul minimal 4 karakter.';
@@ -439,7 +500,7 @@
     if (err) { toast(err, 'warn'); return; }
 
     var prev = _annEdit || null;
-    var payload = buildPayload(title, content, priEl.value, recipients, status, prev);
+    var payload = buildPayload(title, content, priEl.value, recipients, status, prev, isPublic);
 
     var btn = document.querySelector('#modal-root .modal-f .btn-pri');
     if (btn) { btn.disabled = true; btn.textContent = 'Menyimpan…'; }
@@ -543,9 +604,13 @@
 
   /* ---------- Integrasi tanpa menyentuh file inti: bungkus render() ---------- */
   function afterRender() {
-    if (!(window.me && me())) return;
-    updateBadgeDOM();
     var h = location.hash || '#/';
+    if (!(window.me && me())) {
+      /* Pengunjung publik (belum login): isi bagian Pengumuman Resmi di landing */
+      if (h === '#/' || h === '#') ensureData().then(fillLanding);
+      return;
+    }
+    updateBadgeDOM();
     if (h === '#/app') { ensureData().then(function () { injectDashboard(); updateBadgeDOM(); }); }
     if (h === '#/pengumuman') ensureData().then(renderUserList);
     if (h === '#/admin/pengumuman' && isSuper()) ensureData().then(function () { fetchReadStats().then(renderAdminTable); });
@@ -588,13 +653,15 @@
     /* hook pengujian: fungsi murni tanpa efek samping DOM */
     _t: {
       isPublished: isPublished,
+      isPublicItem: isPublicItem,
       visibleItems: visibleItems,
       applyUserFilters: applyUserFilters,
       recipientsText: recipientsText,
       validatePdf: validatePdf,
       buildPayload: buildPayload,
       collectRecipients: collectRecipients,
-      summaryOf: summaryOf
+      summaryOf: summaryOf,
+      publikCardsHTML: publikCardsHTML
     }
   };
 })();

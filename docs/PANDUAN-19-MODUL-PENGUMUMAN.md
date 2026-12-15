@@ -1,4 +1,4 @@
-# PANDUAN 19 — MODUL PENGUMUMAN (v2.3.0, 15 Des 2026)
+# PANDUAN 19 — MODUL PENGUMUMAN (v2.3.1, 15 Des 2026)
 
 Modul TAMBAHAN di atas SIREK yang sudah berjalan. Tidak ada rebuild, tidak
 ada pergantian arsitektur: frontend tetap GitHub Pages, backend tetap
@@ -17,6 +17,7 @@ Supabase, autentikasi dan role tetap sistem yang sudah ada.
 | Notifikasi | Badge belum-baca, penanda "Baru", filter prioritas, filter status baca — data dari **Supabase**, refresh otomatis tiap 60 detik + saat pindah halaman |
 | Lampiran | PDF saja, maks 5 MB, bucket Storage **privat** `pengumuman`; non-Superadmin hanya **LIHAT DOKUMEN** di viewer dalam aplikasi (signed URL 10 menit, tanpa tombol unduh, tanpa URL publik) |
 | Status baca | Tersimpan di tabel `announcement_reads` (1 baris per pengguna per pengumuman) → konsisten lintas perangkat |
+| Landing publik (v2.3.1) | Bagian **"Pengumuman Resmi"** di landing page SEBELUM login — hanya pengumuman terbit + waktu publikasi tiba + flag "Tampilkan di halaman publik" (patch 19); lampiran PDF tetap privat (diminta masuk) |
 
 ## 2. Langkah pemasangan (URUTAN WAJIB)
 
@@ -25,6 +26,8 @@ Supabase, autentikasi dan role tetap sistem yang sudah ada.
 1. Buka **Supabase Dashboard → SQL Editor**.
 2. Tempel **SELURUH isi** `supabase/18-modul-pengumuman.sql` → **Run**.
 3. Pastikan keluaran menunjukkan `CEK 1 OK` sampai `CEK 5 OK`.
+4. Tempel **SELURUH isi** `supabase/19-pengumuman-publik.sql` → **Run** (v2.3.1: pengumuman di landing publik).
+5. Pastikan keluaran patch 19 menunjukkan `CEK 1 OK` sampai `CEK 4 OK`.
 
 Yang dilakukan skrip (idempotent, additive — aman dijalankan ulang):
 - Tabel `announcements` (judul, isi, prioritas, sasaran, lampiran, status draft/terbit/arsip, waktu publikasi).
@@ -33,11 +36,13 @@ Yang dilakukan skrip (idempotent, additive — aman dijalankan ulang):
 - Bucket Storage privat `pengumuman`: hanya `application/pdf`, batas 5 MB.
 - Helper `sirek_ann_roles()` dan `sirek_ann_is_visible()` — memakai identitas SIREK yang sudah ada (`users.roles` jsonb / `users.role`), **tanpa sistem identitas baru**.
 
+Patch 19 (v2.3.1) menambahkan: kolom `is_public` (default true, dikontrol Superadmin di formulir), kebijakan RLS untuk pengunjung **anon** — hanya `terbit` + waktu publikasi tiba + `is_public=true` — dan indeks pendukung. Kebijakan pengguna login (sasaran role) TIDAK berubah; lampiran PDF tetap privat (tanpa kebijakan Storage anon).
+
 ### Langkah B — Deploy kode
 
-1. Salin seluruh isi paket v2.3.0 ke repo GitHub Pages (ganti penuh, jangan menyisakan berkas lama) — pastikan `js/announcements.js` ikut terunggah.
+1. Salin seluruh isi paket v2.3.1 ke repo GitHub Pages (ganti penuh, jangan menyisakan berkas lama) — pastikan `js/announcements.js` ikut terunggah.
 2. Tunggu Pages build ±1 menit.
-3. Muat halaman **2×** hingga Service Worker `sirek-v71-supabase` aktif
+3. Muat halaman **2×** hingga Service Worker `sirek-v72-supabase` aktif
    (DevTools → Application → Service Workers).
 
 Tidak ada perubahan `window.SIREK_CONFIG`, tidak ada environment variables
@@ -72,22 +77,24 @@ menyimpan metadata (`attachment_path`, `attachment_name`, `attachment_size`).
 ## 5. Daftar berkas
 
 **DITAMBAHKAN (baru):**
-- `js/announcements.js` — seluruh modul (data layer Supabase, halaman pengumuman semua akun, manajer Superadmin, viewer PDF, badge, panel dashboard).
+- `js/announcements.js` — seluruh modul (data layer Supabase, halaman pengumuman semua akun, manajer Superadmin, viewer PDF, badge, panel dashboard, panel landing publik).
 - `supabase/18-modul-pengumuman.sql` — migrasi database + RLS + bucket.
+- `supabase/19-pengumuman-publik.sql` — v2.3.1: kolom `is_public` + RLS anon untuk landing.
 - `docs/PANDUAN-19-MODUL-PENGUMUMAN.md` — dokumen ini.
 
 **DIMODIFIKASI (perubahan seminimal mungkin):**
 | Berkas | Perubahan | Alasan |
 |---|---|---|
-| `index.html` | +1 baris `<script src="js/announcements.js">` setelah views-superadmin; versi `2.3.0-supabase` | Memuat modul setelah seluruh helper inti tersedia |
+| `index.html` | +1 baris `<script src="js/announcements.js">` setelah views-superadmin; versi `2.3.1-supabase` | Memuat modul setelah seluruh helper inti tersedia |
 | `js/app.js` | +1 ikon `mega` di peta `IC`; +1 entri menu `#/pengumuman` di `navItemsFor` (semua role); +1 entri `#/admin/pengumuman` di grup Sistem superadmin; 1 baris badge di `shellHTML` | Menu wajib tampil di sidebar seluruh akun + indikator belum dibaca |
-| `sw.js` | Cache `sirek-v71-supabase`; +`./js/announcements.js` di SHELL | Pre-cache modul agar offline-ready mengikuti pola yang sudah ada |
+| `js/views-public.js` | +1 seksi `<section id="pengumuman">` dengan `<div id="ann-publik">` di landing (antara Lowongan dan CTA) | Wadah pengumuman publik; isi diisi modul, disembunyikan otomatis bila kosong |
+| `sw.js` | Cache `sirek-v72-supabase`; +`./js/announcements.js` di SHELL | Pre-cache modul agar offline-ready mengikuti pola yang sudah ada |
 
 **TIDAK DISINGGUNG:** `js/sync.js`, `js/boot.js`, `js/utils.js`, `js/supabase.js`, `js/data-tools*.js`, seluruh `js/views-*.js`, seluruh tabel/kebijakan lama, autentikasi, login/logout, role, desain tema, konfigurasi deployment.
 
 ## 6. Hasil pengujian (J)
 
-Otomatis (`scripts/test_announcements.js`, 41 PASS / 0 FAIL — klien Supabase
+Otomatis (`scripts/test_announcements.js`, **60 PASS / 0 FAIL** — klien Supabase
 palsu dengan simulasi RLS):
 - J.1 menu terdaftar untuk 6 role ✓ · J.2/J.3/J.4 kelola + prioritas + sasaran ✓
 - J.5 sasaran disaring ✓ · J.6 draft tidak terlihat (status `draft` + RLS insert/update/delete superadmin-only, insert pelamar ditolak di uji) ✓
@@ -95,6 +102,7 @@ palsu dengan simulasi RLS):
 - J.9 validasi PDF (ekstensi/MIME/5 MB) ✓ · J.10 viewer iframe + signed URL 600 detik ✓
 - J.11 tanpa tombol unduh / tanpa URL permanen ✓ · J.12 INSERT non-superadmin ditolak (simulasi RLS) ✓
 - Tanpa Service Role Key di modul ✓
+- v2.3.1 landing publik: hanya terbit + waktu tiba + `is_public` ✓; internal/draft/arsip/terjadwal tidak pernah tampil publik ✓; anon tanpa query status baca ✓; detail anon tanpa LIHAT DOKUMEN + tombol Masuk ✓; klik lampiran → diblokir + diarahkan login + tanpa signed URL ✓
 
 Regresi (sistem lama tidak terganggu): `test_data_tools.js` **29/29 PASS**,
 `test_login_branches.js` **13/13 PASS**, `node --check` seluruh `js/*.js` + `sw.js` OK.
@@ -106,6 +114,7 @@ Uji manual per akun setelah deploy (gunakan akun sungguhan):
 4. **Kepala Dinas (observer)** — melihat pengumuman ber-sasaran kapdus/"semua akun".
 5. **Superadmin** — menu Kelola Pengumuman; buat draft → tidak muncul di akun lain; terbitkan → muncul; arsipkan → hilang dari daftar; hapus → hilang permanen; statistik pembacaan bertambah saat akun lain membaca.
 6. **Regresi visual** — login, verifikasi berkas, CBT, dokumen, dashboard tampil seperti sebelumnya (tidak ada perubahan tata letak halaman lain).
+7. **Pengunjung publik (belum login)** — landing memuat bagian "Pengumuman Resmi"; klik Baca Selengkapnya → isi tampil; lampiran → diminta masuk; pengumuman ber-flag non-publik tidak pernah tampil; tanpa pengumuman publik seksi tersembunyi dan landing tampil persis seperti sebelumnya.
 
 ## 7. Catatan keamanan
 

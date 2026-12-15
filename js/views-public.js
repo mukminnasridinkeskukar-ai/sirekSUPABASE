@@ -37,6 +37,12 @@ function landingHTML(){
     }).join('') + '</div></section>' +
   '<section class="landing-sec" id="lowongan"><h2>Lowongan Terbuka — Periode ' + esc(DB.settings.periode) + '</h2><p class="ls-sub">Semua jalur rekrutmen: BLUD, Penugasan Khusus Daerah, BKKD, Kontrak Perorangan, dan Pihak Ketiga.</p>' +
     '<div class="mt-24 grid-auto">' + (aktif.length ? aktif.map(jobCardHTML).join('') : '<div class="card" style="grid-column:1/-1">' + emptyState('brief','Belum ada lowongan aktif','Lowongan akan dibuka oleh unit SDM — pantau halaman ini.','') + '</div>') + '</div></section>' +
+  /* v2.3.1 MODUL PENGUMUMAN: bagian "Pengumuman Resmi" di landing publik.
+     Isi kartu diambil dari Supabase oleh js/announcements.js (fillLanding,
+     RLS patch 19: hanya terbit + waktu publikasi tiba + flag publik).
+     Seksi disembunyikan otomatis bila belum ada pengumuman publik. */
+  '<section class="landing-sec" id="pengumuman"><h2>Pengumuman Resmi</h2><p class="ls-sub">Informasi resmi ' + esc(DB.settings.instansi) + ' seputar pelaksanaan rekrutmen — pantau terus halaman ini.</p>' +
+    '<div class="mt-24 grid-auto" id="ann-publik"></div></section>' +
   '<section class="landing-sec" style="padding-top:0"><div class="hero-card">' +
     '<div class="hc-eyebrow">Transparansi & Keandalan</div><h2>Siap diaudit, adil untuk semua pelamar</h2>' +
     '<p>Setiap keputusan berkas, nilai test, dan perubahan tahap tercatat dalam audit log yang tidak dapat diubah. Hasil akhir dihitung dari bobot terstandar yang ditetapkan komite.</p>' +
