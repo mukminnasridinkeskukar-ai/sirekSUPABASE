@@ -503,6 +503,153 @@ var BUCKETS = {
 };
 function bucketOfPath(p){ if (!p) return null; if (p.indexOf('templates/') === 0) return BUCKETS.template; if (p.indexOf('avatar/') === 0 || p.indexOf('recycle/') === 0) return BUCKETS.arsip; return BUCKETS.dokumen; }
 
+/* ==================================================================
+   v2.4.0 REBUILD BACKEND DOKUMEN — GOOGLE DRIVE via Edge Functions
+   ------------------------------------------------------------------
+   Google Drive = SATU-SATUNYA penyimpanan dokumen. Supabase hanya
+   menyimpan metadata + identitas file/folder Drive (tabel drive_files,
+   drive_folders — service-role only, tidak turun ke browser).
+
+   Mode ditentukan window.SIREK_CONFIG.docsBackend:
+     'storage' → perilaku lama (Supabase Storage) — dipakai sampai
+                 migrasi Drive selesai & tervalidasi (cutover bertahap).
+     'drive'   → unggahan fisik via Edge Function drive-upload;
+                 pratinjau via drive-preview (validasi role/unit/owner
+                 server-side; tanpa URL publik Drive; tanpa Drive File
+                 ID di payload klien).
+   Kredensial (service account Drive + service_role) HIDUP HANYA di
+   secrets Edge Functions — tidak pernah di frontend.
+   ================================================================== */
+var DOCS_BACKEND = (function () {
+  var c = (window.SIREK_CONFIG || {});
+  var v = String(c.docsBackend || 'storage').toLowerCase();
+  return v === 'drive' ? 'drive' : 'storage';
+})();
+function driveMode(){ return DOCS_BACKEND === 'drive'; }
+
+function efBase(){
+  var url = (window.SirekSupabase && window.SirekSupabase.config().url) || '';
+  return url ? url.replace(/\/+$/, '') + '/functions/v1' : null;
+}
+function efHeaders(asJson){
+  var h = { 'apikey': (window.SirekSupabase && window.SirekSupabase.config().key) || '' };
+  if (AUTH.session && AUTH.session.access_token) h['Authorization'] = 'Bearer ' + AUTH.session.access_token;
+  if (asJson) h['Content-Type'] = 'application/json';
+  return h;
+}
+/* Panggilan Edge Function: pastikan sesi segar dulu, ulang 1x saat 401. */
+function efFetch(name, init, retried){
+  var base = efBase();
+  if (!base) return Promise.reject(Object.assign(new Error('Konfigurasi Supabase belum terisi — layanan dokumen tidak tersedia.'), { code: 'NO_CONFIG', status: 503 }));
+  var url = base + '/' + name;
+  var prep = (sb && sb.auth && sb.auth.getSession) ? sb.auth.getSession().catch(function () { return null; }) : Promise.resolve(null);
+  return prep.then(function (res) {
+    if (res && res.data && res.data.session) AUTH.session = res.data.session;
+    return fetch(url, Object.assign({}, init || {}, { headers: efHeaders(!!(init && init.body)) }));
+  }).then(function (r) {
+    if (r.status === 401 && !retried && !isGuest() && sb && sb.auth && sb.auth.refreshSession) {
+      return sb.auth.refreshSession().then(function (rr) {
+        if (rr && rr.data && rr.data.session) AUTH.session = rr.data.session;
+        return efFetch(name, init, true);
+      });
+    }
+    return r;
+  }).catch(function (e) {
+    if (e && e.status !== undefined) throw e;
+    throw Object.assign(new Error('Layanan dokumen (Google Drive) tidak dapat dijangkau — periksa jaringan Anda, lalu coba lagi.'), { code: 'EF_NETWORK', status: 0 });
+  });
+}
+function efJson(r){
+  return r.json().catch(function () { return null; }).then(function (j) {
+    if (!r.ok || !j || j.ok === false) {
+      var e = new Error((j && j.message) || ('Layanan dokumen menolak permintaan (' + r.status + ').'));
+      e.status = r.status;
+      e.code = (j && j.code) || 'EF_ERROR';
+      throw e;
+    }
+    return j;
+  });
+}
+function blobToB64(blob){
+  return blob.arrayBuffer().then(function (buf) { return bytesToB64(buf); });
+}
+function blobToDataUrl(blob, mime){
+  return blob.arrayBuffer().then(function (buf) {
+    return 'data:' + (mime || blob.type || 'application/octet-stream') + ';base64,' + bytesToB64(buf);
+  });
+}
+/* Fallback baca dari Storage — HANYA untuk pembacaan (window migrasi /
+   gangguan EF). Penulisan TIDAK pernah fallback ke Storage saat mode
+   drive demi menegakkan "Drive satu-satunya penyimpanan dokumen". */
+function efFallbackRead(e, storageThunk){
+  var code = e && e.code;
+  if (code === 'NO_DRIVE_CONFIG' || code === 'EF_NETWORK' || code === 'NO_CONFIG' || code === 'EMPTY_FILE' || code === 'NO_FILE') {
+    return storageThunk().catch(function (e2) {
+      /* pertahankan pesan EF yang lebih spesifik bila Storage ikut gagal */
+      if (code === 'EMPTY_FILE' || code === 'NO_FILE') throw e;
+      throw e2;
+    });
+  }
+  throw e;
+}
+
+/* ---------- Panggilan Drive per kebutuhan ---------- */
+function driveUploadDokumen(r, blob, mime){
+  return blobToB64(blob).then(function (b64) {
+    return efFetch('drive-upload', { method: 'POST', body: JSON.stringify({
+      kind: 'dokumen', key: r.key, name: r.f.name || '', mime: mime, dataB64: b64,
+      uploadedAt: Number(r.f.uploadedAt) || Date.now(), lowonganId: r.lowonganId || null
+    }) });
+  }).then(efJson);
+}
+function driveBindDokumen(userKey, key){
+  /* bind baris files → drive_files; best-effort + 1 ulang (baris files
+     baru dibuat klien tepat setelah unggahan). */
+  var attempt = function () {
+    return efFetch('drive-bind', { method: 'POST', body: JSON.stringify({ userKey: userKey, key: key }) })
+      .then(function (r) { return r.ok; }).catch(function () { return false; });
+  };
+  return attempt().then(function (ok) {
+    if (ok) return;
+    return new Promise(function (res) { setTimeout(res, 1500); }).then(attempt).then(function () {});
+  });
+}
+function driveReparent(lowonganId){
+  return efFetch('drive-reparent', { method: 'POST', body: JSON.stringify({ lowonganId: lowonganId }) })
+    .then(function () {}).catch(function () {});
+}
+function driveUploadTemplate(t, blob, mime){
+  return blobToB64(blob).then(function (b64) {
+    return efFetch('drive-upload', { method: 'POST', body: JSON.stringify({
+      kind: 'template', key: t.key, name: t.name || '', mime: mime, dataB64: b64,
+      uploadedAt: Number(t.uploadedAt) || Date.now()
+    }) });
+  }).then(efJson);
+}
+function driveUploadAvatar(u, blob, mime){
+  return blobToB64(blob).then(function (b64) {
+    return efFetch('drive-upload', { method: 'POST', body: JSON.stringify({
+      kind: 'avatar', name: 'avatar.jpg', mime: mime, dataB64: b64
+    }) });
+  }).then(efJson);
+}
+function drivePreviewBlob(kind, params){
+  var qs = Object.keys(params).map(function (k) { return encodeURIComponent(k) + '=' + encodeURIComponent(params[k]); }).join('&');
+  return efFetch('drive-preview?kind=' + kind + '&' + qs).then(function (r) {
+    if (!r.ok) {
+      return r.json().catch(function () { return null; }).then(function (j) {
+        var e = new Error((j && j.message) || ('Pratinjau ditolak layanan dokumen (' + r.status + ').'));
+        e.status = r.status; e.code = (j && j.code) || 'EF_ERROR';
+        throw e;
+      });
+    }
+    return r.blob();
+  });
+}
+function driveRecycleFile(payload){
+  return efFetch('drive-recycle', { method: 'POST', body: JSON.stringify(payload) }).then(efJson);
+}
+
 function storageUpload(bucket, path, blob, contentType){
   return sb.storage.from(bucket).upload(path, blob, { contentType: contentType || 'application/octet-stream', upsert: true, cacheControl: '3600' });
 }
@@ -570,14 +717,37 @@ function fetchFileData(f, retried){
   if (hit && hit.at === at) return Promise.resolve(hit.url);
   if (FILE_INFLIGHT[id]) return FILE_INFLIGHT[id];
   var bucket = f.bucket || bucketOfPath(f.storagePath);
-  var p = downloadAsDataUrl(bucket, f.storagePath, f.type).then(function (url) {
-    fileCachePut(id, at, url);
-    return url;
-  }).catch(function (e) {
-    var err = new Error(errMsg(e) || 'Berkas tidak dapat diambil.');
-    err.code = 'STORAGE'; err.status = 502;
-    throw err;
-  });
+  var p;
+  /* v2.4.0 mode Drive: isi berkas diambil dari Edge Function drive-preview
+     (validasi role/unit/kepemilikan di server, sumber Google Drive — tanpa
+     URL publik Drive / Drive File ID). Fallback baca Storage bila baris
+     lama belum dimigrasikan / EF sedang tidak terjangkau. */
+  if (driveMode() && id) {
+    p = drivePreviewBlob('dokumen', { id: id }).then(function (blob) {
+      return blobToDataUrl(blob, f.type);
+    }).then(function (url) {
+      fileCachePut(id, at, url);
+      return url;
+    }).catch(function (e) {
+      return efFallbackRead(e, function () {
+        return downloadAsDataUrl(bucket, f.storagePath, f.type);
+      });
+    }).catch(function (e) {
+      var err = new Error(errMsg(e) || 'Berkas tidak dapat diambil.');
+      err.code = (e && e.code) ? e.code : 'STORAGE';
+      err.status = (e && e.status) ? e.status : 502;
+      throw err;
+    });
+  } else {
+    p = downloadAsDataUrl(bucket, f.storagePath, f.type).then(function (url) {
+      fileCachePut(id, at, url);
+      return url;
+    }).catch(function (e) {
+      var err = new Error(errMsg(e) || 'Berkas tidak dapat diambil.');
+      err.code = 'STORAGE'; err.status = 502;
+      throw err;
+    });
+  }
   FILE_INFLIGHT[id] = p;
   var done = function () { delete FILE_INFLIGHT[id]; };
   p.then(done, done);
@@ -593,7 +763,16 @@ function resolveAvatar(u){
   if (AV_INFLIGHT[key]) return;
   AV_INFLIGHT[key] = true;
   var bucket = bucketOfPath(key);
-  downloadAsDataUrl(bucket, key, 'image/jpeg').then(function (url) {
+  /* v2.4.0 mode Drive: foto profil via drive-preview (pemilik/superadmin
+     saja — parity kebijakan arsip-sirek pasca FIX AUDIT) + fallback Storage. */
+  var p = driveMode()
+    ? drivePreviewBlob('avatar', { path: key }).then(function (blob) {
+        return blobToDataUrl(blob, 'image/jpeg');
+      }).catch(function (e) {
+        return efFallbackRead(e, function () { return downloadAsDataUrl(bucket, key, 'image/jpeg'); });
+      })
+    : downloadAsDataUrl(bucket, key, 'image/jpeg');
+  p.then(function (url) {
     AV_CACHE[key] = url;
     if (DB) {
       var row = DB.users.find(function (x) { return x.fotoPath === key; });
@@ -644,6 +823,39 @@ function pushFilesJob(r){
       return Array.from(new Uint8Array(hash)).map(function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
     });
   }).catch(function () { return null; });
+  /* v2.4.0 mode Drive: isi fisik → Google Drive via Edge Function
+     drive-upload (validasi MIME/ukuran/kunci ulang di server), BARU baris
+     metadata di Supabase (tanpa isi). storage_path tetap berformat logis
+     pelamar/<uid>/... — parity guard sirek_guard_files_write. lowonganId
+     untuk penempatan folder pengajuan — server verifikasi ulang dari
+     lamaran milik pelamar (klien tidak dipercaya). Bind baris files →
+     drive_files dilakukan setelah upsert metadata sukses. */
+  if (driveMode()) {
+    var lowonganId = null;
+    try {
+      var lams2 = myLamaran();
+      var lam2 = lams2.find(function (l) { return l.lowonganId && l.submittedAt; }) || lams2.find(function (l) { return l.lowonganId; });
+      lowonganId = lam2 ? lam2.lowonganId : null;
+    } catch (e2) {}
+    return checksumP
+      .then(function (checksum) {
+        return driveUploadDokumen({ key: r.key, f: f, lowonganId: lowonganId }, blob, mime).then(function (j) {
+          return { checksum: checksum, storagePath: (j && j.storagePath) || path };
+        });
+      })
+      .then(function (x) {
+        var row = {
+          user_id: r.user_id, key: r.key, name: f.name || null, mime: mime, size: blob.size,
+          bucket: BUCKETS.dokumen, storage_path: x.storagePath, uploaded_at: iso(f.uploadedAt), lamaran_id: null
+        };
+        if (x.checksum) row.checksum = x.checksum;
+        return sb.from('files').upsert(row, { onConflict: 'user_id,lamaran_id,key' }).then(function (res) {
+          if (res && res.error) throw res.error;
+          driveBindDokumen(r.user_id, r.key); /* fire-and-forget (best-effort) */
+          return { ok: true };
+        });
+      });
+  }
   return checksumP
     .then(function (checksum) { return storageUpload(BUCKETS.dokumen, path, blob, mime).then(function (up) { return { up: up, checksum: checksum }; }); })
     .then(function (x) {
@@ -662,7 +874,7 @@ function pushFilesJob(r){
     });
 }
 
-/* Unggah template (superadmin) → Storage + metadata. */
+/* Unggah template (superadmin) → Drive/Storage + metadata. */
 function pushTemplateJob(t){
   var d = t.data;
   if (!(typeof d === 'string' && d.indexOf('data:') === 0 && d.indexOf(',') > 0)) {
@@ -673,11 +885,17 @@ function pushTemplateJob(t){
   var mime = parts.mime;
   var blob = b64ToBlob(parts.base64, mime);
   var path = 'templates/' + t.key + '-' + Date.now().toString(36) + '.' + extOf(t.name, mime);
-  return storageUpload(BUCKETS.template, path, blob, mime).then(function (up) {
-    if (up && up.error) throw up.error;
+  /* v2.4.0 mode Drive: fisik template → TEMPLATE_DOKUMEN_SIREK via EF. */
+  var upP = driveMode()
+    ? driveUploadTemplate(t, blob, mime).then(function (j) { return { storagePath: (j && j.storagePath) || path }; })
+    : storageUpload(BUCKETS.template, path, blob, mime).then(function (up) {
+        if (up && up.error) throw up.error;
+        return { storagePath: path };
+      });
+  return upP.then(function (x) {
     return sb.from('templates').upsert({
       key: t.key, name: t.name || null, mime: mime, size: blob.size,
-      bucket: BUCKETS.template, storage_path: path, uploaded_at: iso(t.uploadedAt)
+      bucket: BUCKETS.template, storage_path: x.storagePath, uploaded_at: iso(t.uploadedAt)
     }, { onConflict: 'key' });
   }).then(function (res) { if (res && res.error) throw res.error; return { ok: true }; });
 }
@@ -723,10 +941,14 @@ function maybeUploadAvatar(u){
     if (!parts || !parts.base64) return Promise.resolve();
     var blob = b64ToBlob(parts.base64, parts.mime);
     var path = 'avatar/' + u.id + '/' + Date.now().toString(36) + '.jpg';
-    return storageUpload(BUCKETS.arsip, path, blob, parts.mime).then(function (up) {
-      if (up && up.error) throw up.error;
-      u.fotoPath = path;
-    });
+    /* v2.4.0 mode Drive: fisik avatar → ARSIP_SIREK/avatar/<uid> via EF. */
+    var upP = driveMode()
+      ? driveUploadAvatar(u, blob, parts.mime).then(function (j) { return { fotoPath: (j && j.storagePath) || path }; })
+      : storageUpload(BUCKETS.arsip, path, blob, parts.mime).then(function (up) {
+          if (up && up.error) throw up.error;
+          return { fotoPath: path };
+        });
+    return upP.then(function (x) { u.fotoPath = x.fotoPath; });
   }
   if (u.foto === null && u.fotoPath) { u.fotoPath = null; }
   return Promise.resolve();
@@ -736,6 +958,12 @@ function pushLamaranRow(l, retried){
   var row = TABLES.lamaran.toRow(l);
   return sb.from('lamaran').upsert(row, { onConflict: 'id' }).then(function (res) {
     if (res && res.error) throw res.error;
+    /* v2.4.0 mode Drive: susun folder pengajuan (Nama Formasi — Unit
+       Tujuan) & pindahkan dokumen pelamar dari penampung sementara.
+       Idempoten + fire-and-forget — tidak memengaruhi alur lamaran. */
+    if (driveMode() && row.lowongan_id) {
+      driveReparent(row.lowongan_id);
+    }
     return { ok: true };
   }).catch(function (err) {
     /* FIX AUDIT 14 Des 2026 (race nomor lamaran): nomor L-xxxx dialokasikan
@@ -929,26 +1157,40 @@ function execDelete(t, id){
         var rows = (res.data || []);
         var bucket = rows.length ? (rows[0].bucket || BUCKETS.dokumen) : BUCKETS.dokumen;
         var recycleThenDelete = function (row) {
-          var p = sb.from('files').delete().eq('user_id', uid).eq('key', k).is('lamaran_id', null);
-          if (!row || !row.storage_path) {
+        var p = sb.from('files').delete().eq('user_id', uid).eq('key', k).is('lamaran_id', null);
+        if (!row || !row.storage_path) {
+          return p.then(function (res2) { if (res2.error) throw res2.error; return { ok: true }; });
+        }
+        /* v2.4.0 mode Drive: fisik dipindahkan ke ARSIP_SIREK/recycle/<id>/
+           oleh Edge Function (TIDAK dihapus — jaring pengaman recycle),
+           baris metadata dihapus (trigger files_recycle menyelamatkan
+           metadata). Berkas lama tidak pernah hilang sebelum pengganti
+           aman — parity mekanisme recycle versi Storage di bawah. */
+        if (driveMode()) {
+          return driveRecycleFile({ kind: 'dokumen', id: row.id }).catch(function () { return null; })
+            .then(function () {
+              return p.then(function (res2) {
+                if (res2.error) throw res2.error;
+                return { ok: true };
+              });
+            });
+        }
+        /* Jaring pengaman recycle: download fisik → arsip-sirek/recycle/<id>/ → hapus asal */
+        return storageDownload(bucket, row.storage_path).catch(function () { return null; }).then(function (blob) {
+          if (!blob) {
             return p.then(function (res2) { if (res2.error) throw res2.error; return { ok: true }; });
           }
-          /* Jaring pengaman recycle: download fisik → arsip-sirek/recycle/<id>/ → hapus asal */
-          return storageDownload(bucket, row.storage_path).catch(function () { return null; }).then(function (blob) {
-            if (!blob) {
-              return p.then(function (res2) { if (res2.error) throw res2.error; return { ok: true }; });
-            }
-            var arcPath = 'recycle/' + row.id + '/' + (cur.name || row.key);
-            return storageUpload(BUCKETS.arsip, arcPath, blob, cur.type || 'application/octet-stream').catch(function () { return null; })
-              .then(function () {
-                return p.then(function (res2) {
-                  if (res2.error) throw res2.error;
-                  storageRemove(bucket, [row.storage_path]).catch(function () {});
-                  return { ok: true };
-                });
+          var arcPath = 'recycle/' + row.id + '/' + (cur.name || row.key);
+          return storageUpload(BUCKETS.arsip, arcPath, blob, cur.type || 'application/octet-stream').catch(function () { return null; })
+            .then(function () {
+              return p.then(function (res2) {
+                if (res2.error) throw res2.error;
+                storageRemove(bucket, [row.storage_path]).catch(function () {});
+                return { ok: true };
               });
-          });
-        };
+            });
+        });
+      };
         var row = rows[0] || null;
         if (rows.length > 1) {
           /* hapus duplikat metadata lama (tanpa fisik) lalu lanjut recycle baris utama */
@@ -967,10 +1209,20 @@ function execDelete(t, id){
   }
   if (t === 'templates') {
     var curT = (DB.templates || {})[id];
-    return sb.from('templates').delete().eq('key', id).then(function (res) {
-      if (res.error) throw res.error;
+    var delTemplate = function () {
+      return sb.from('templates').delete().eq('key', id).then(function (res) {
+        if (res.error) throw res.error;
+        return { ok: true };
+      });
+    };
+    /* v2.4.0 mode Drive: fisik template dipindah ke folder recycle Drive
+       oleh EF (superadmin-only), lalu baris metadata dihapus klien. */
+    if (driveMode()) {
+      return driveRecycleFile({ kind: 'template', key: id }).catch(function () { return null; }).then(delTemplate);
+    }
+    return delTemplate().then(function (res) {
       if (curT && curT.storagePath) storageRemove(BUCKETS.template, [curT.storagePath]).catch(function () {});
-      return { ok: true };
+      return res;
     });
   }
   if (t === 'users') {
@@ -1783,6 +2035,21 @@ function apiTemplate(u){
   if (isGuest()) return Promise.resolve(errResp(403, 'Masuk dengan akun pelamar untuk mengunduh template dokumen.', 'READONLY'));
   var key = String(u.searchParams.get('key') || '').trim();
   if (!/^[a-z0-9][a-z0-9-]{0,59}$/i.test(key)) return Promise.resolve(errResp(400, 'Kunci template tidak valid.'));
+  /* v2.4.0 mode Drive: isi template via drive-preview (blob) — bentuk
+     Response tidak berubah bagi pemanggil; fallback Storage bila baris
+     lama belum dimigrasikan / EF tidak terjangkau. */
+  if (driveMode()) {
+    return drivePreviewBlob('template', { key: key }).then(function (blob) {
+      sb.rpc('sirek_log_event', { p_action: 'UNDUH_TEMPLATE', p_target: key, p_detail: 'Unduh template ' + key + ' via layanan dokumen (Google Drive)' }).then(function () {}, function () {});
+      return new Response(blob, { status: 200, headers: {
+        'Content-Type': blob.type || 'application/octet-stream',
+        'Cache-Control': 'private, no-store'
+      } });
+    }).catch(function (e) {
+      if (e && e.code === 'EMPTY_FILE') return errResp(404, 'Berkas template tidak tersedia — minta panitia mengunggah ulang.');
+      return errResp(502, errMsg(e) || 'Berkas template tidak dapat diambil.');
+    });
+  }
   return tplRecord(key).then(function (r) {
     if (r.error) return errResp(502, errMsg(r.error));
     if (!r.data) return errResp(404, 'Template belum diunggah panitia.');
@@ -1809,7 +2076,50 @@ function apiFile(u){
   if (isGuest()) return Promise.resolve(errResp(403, 'Mode publik tidak memiliki akses ke dokumen.', 'READONLY'));
   var id = u.searchParams.get('id');
   if (!/^\d{1,12}$/.test(String(id || ''))) return Promise.resolve(errResp(400, 'ID berkas tidak valid.', 'BAD_ID'));
-  return sb.from('files').select('*').eq('id', id).maybeSingle().then(function (r) {
+  /* v2.4.0: kolom eksplisit — identitas fisik Drive (drive_files, drive_folders)
+     tidak pernah turun ke browser; kolom legacy data/data_b diambil lazim
+     hanya oleh Edge Function saat benar-benar dibutuhkan. */
+  var selCols = 'id,user_id,key,name,mime,size,bucket,storage_path,checksum,uploaded_at';
+  /* v2.4.0 mode Drive: isi berkas via drive-preview mode=dataurl — validasi
+     role/unit/kepemilikan dilakukan server-side (parity RLS), sumber Google
+     Drive (fallback Storage/legacy di dalam EF). */
+  if (driveMode()) {
+    return drivePreviewBlob('dokumen', { id: id, mode: 'dataurl' }).then(function (blob) {
+      return blob.json();
+    }).then(function (j) {
+      if (!j || !j.ok) throw new Error('Pratinjau tidak valid.');
+      if (isSuper() || hasStaffRole()) {
+        sb.rpc('sirek_log_event', { p_action: 'AKSES_FILE', p_target: String(id), p_detail: 'Pratinjau/unduh on-demand via layanan dokumen (Google Drive)' }).then(function () {}, function () {});
+      }
+      return jsonResp(200, { ok: true, id: j.id, key: j.key, name: j.name, mime: j.mime, size: j.size,
+        checksum: j.checksum || null, integrity: 'ok', source: j.source || 'drive', recycled: false,
+        uploadedAt: j.uploadedAt, dataUrl: j.dataUrl });
+    }).catch(function (e) {
+      if (e && (e.code === 'FORBIDDEN_FILE')) return errResp(403, 'Anda tidak memiliki akses ke berkas tersebut.', 'FORBIDDEN_FILE');
+      if (e && (e.code === 'UNIT_FORBIDDEN')) return errResp(403, 'Akses ditolak — berkas berada di luar kewenangan unit Anda.', 'UNIT_FORBIDDEN');
+      if (e && (e.code === 'NO_FILE')) return errResp(404, 'Berkas tidak ditemukan.', 'NO_FILE');
+      if (e && (e.code === 'BAD_ID')) return errResp(400, 'ID berkas tidak valid.', 'BAD_ID');
+      if (e && (e.code === 'EMPTY_FILE')) return errResp(404, 'Isi berkas tidak tersedia di penyimpanan — metadata tercatat tetapi dokumen hilang. Cek Monitor Dokumen (Superadmin).', 'EMPTY_FILE');
+      return efFallbackRead(e, function () {
+        return sb.from('files').select(selCols).eq('id', id).maybeSingle().then(function (r) {
+          if (r.error) return errResp(502, errMsg(r.error));
+          if (!r.data) return errResp(404, 'Berkas tidak ditemukan.', 'NO_FILE');
+          var f = r.data;
+          var staff = isSuper() || hasStaffRole();
+          if (!staff && f.user_id !== tokenUid()) return errResp(403, 'Anda tidak memiliki akses ke berkas tersebut.', 'FORBIDDEN_FILE');
+          var bucket = f.bucket || BUCKETS.dokumen;
+          return downloadAsDataUrl(bucket, f.storage_path, f.mime).then(function (dataUrl) {
+            return jsonResp(200, { ok: true, id: Number(f.id), key: f.key, name: f.name, mime: f.mime, size: f.size,
+              checksum: f.checksum || null, integrity: 'ok', source: 'storage', recycled: false,
+              uploadedAt: f.uploaded_at, dataUrl: dataUrl });
+          }).catch(function () {
+            return errResp(404, 'Isi berkas tidak tersedia di penyimpanan — metadata tercatat tetapi dokumen hilang.', 'EMPTY_FILE');
+          });
+        });
+      });
+    });
+  }
+  return sb.from('files').select(selCols).eq('id', id).maybeSingle().then(function (r) {
     if (r.error) return errResp(502, errMsg(r.error));
     if (!r.data) return errResp(404, 'Berkas tidak ditemukan.', 'NO_FILE');
     var f = r.data;
@@ -2126,7 +2436,19 @@ function storageMapOf(bucket, prefixes){
       ((r.data) || []).forEach(function (o) { if (o.name) map[pre + o.name] = o; });
       return null;
     }).catch(function () { return null; });
-  })).then(function () { return map; });
+  })).then(function () {
+    /* v2.4.0 mode Drive: overlay pemetaan fisik Google Drive (path logis →
+       metadata) — Monitor Dokumen tetap membandingkan baris metadata vs
+       berkas fisik, kini dengan sumber Drive. Gagal audit → pakai Storage. */
+    if (!driveMode() || !isSuper()) return map;
+    return efFetch('drive-audit').then(efJson).then(function (j) {
+      Object.keys((j && j.mapByPath) || {}).forEach(function (p) {
+        var v = j.mapByPath[p] || {};
+        map[p] = { name: p.split('/').pop(), metadata: { size: v.size || 0 }, driveFileId: v.driveFileId || null };
+      });
+      return map;
+    }).catch(function () { return map; });
+  });
 }
 function apiDocAudit(u){
   if (!isSuper()) return Promise.resolve(errResp(403, 'Monitor dokumen hanya dapat diakses oleh Superadmin.', 'FORBIDDEN'));

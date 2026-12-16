@@ -57,6 +57,7 @@ function docToolbarHTML(f){
     '<button class="btn btn-ghost btn-sm" data-action="doc-zin" title="Perbesar">' + I('zoomin') + '</button>' +
     '<button class="btn btn-ghost btn-sm" data-action="doc-rot" title="Putar Dokumen">' + I('rotate') + '</button>' +
     '<button class="btn btn-ghost btn-sm" data-action="doc-fit" title="Reset tampilan">' + I('refresh') + '</button>' +
+    '<button class="btn btn-ghost btn-sm" data-action="doc-fs" title="Layar penuh">' + I('fs') + '</button>' +
     pageInfo + '</div>';
 }
 /* Render ulang area media + toolbar (zoom/putar/halaman) tanpa refetch */
@@ -68,10 +69,40 @@ function docRerenderMedia(){
   var tb = document.querySelector('.modal-overlay .doc-toolbar');
   if(tb) tb.outerHTML = docToolbarHTML(f);
 }
+/* v2.4.0 (brief §6): viewer dokumen mendukung LAYAR PENUH. */
+function docToggleFullscreen(){
+  var overlay = document.querySelector('.modal-overlay');
+  if(!overlay) return;
+  try {
+    if (document.fullscreenElement || document.webkitFullscreenElement) {
+      if (document.exitFullscreen) document.exitFullscreen();
+      else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+      return;
+    }
+    if (overlay.requestFullscreen) overlay.requestFullscreen();
+    else if (overlay.webkitRequestFullscreen) overlay.webkitRequestFullscreen();
+    else toast('Mode layar penuh tidak didukung perangkat ini.', 'warn');
+  } catch(e){ toast('Mode layar penuh tidak didukung perangkat ini.', 'warn'); }
+}
+/* v2.4.0 (brief §6): tombol Unduh hanya untuk yang berhak menyimpan berkas
+   — pemilik dokumen atau Superadmin. Tim Rekrutmen/Penguji/Pewawancara
+   memperoleh HAK PRATINJAU (tombol Unduh disembunyikan); template panitia
+   tetap dapat diunduh seluruh akun (parity kebijakan templates_read). */
+function docViewerCanDownload(){
+  try {
+    var tp = (window.SirekSync && window.SirekSync.tokenPayload && window.SirekSync.tokenPayload()) || {};
+    var roles = Array.isArray(tp.roles) ? tp.roles : [];
+    if (roles.indexOf('superadmin') !== -1) return true;
+    if (_openDocCtx && _openDocCtx.uid === '(template)') return true;
+    if (_openDocCtx && tp.uid && _openDocCtx.uid === tp.uid) return true;
+  } catch(e){}
+  return false;
+}
 function docModalFooter(f, url){
   var src = url || f.data || '';
+  var dl = docViewerCanDownload();
   return '<div class="modal-f">' +
-    '<a class="btn btn-ghost" download="' + esc(f.name) + '" href="' + esc(src) + '">' + I('download') + ' Unduh</a>' +
+    (dl ? '<a class="btn btn-ghost" download="' + esc(f.name) + '" href="' + esc(src) + '">' + I('download') + ' Unduh</a>' : '') +
     '<button class="btn btn-out" data-action="doc-open-tab">' + I('ext') + ' Buka di Tab Baru</button>' +
     '<button class="btn btn-pri" data-action="modal-close">Tutup</button></div>';
 }
@@ -546,6 +577,8 @@ function qRestoreJSON(){
       case 'doc-zout': _docViewState.zoom = Math.max(0.5, Math.round((_docViewState.zoom - 0.25) * 100) / 100); docRerenderMedia(); break;
       case 'doc-rot': _docViewState.rot = (_docViewState.rot + 90) % 360; docRerenderMedia(); break;
       case 'doc-fit': _docViewState.zoom = 1; _docViewState.rot = 0; docRerenderMedia(); break;
+      /* v2.4.0 (brief §6): layar penuh pada viewer dokumen */
+      case 'doc-fs': docToggleFullscreen(); break;
       case 'doc-page-prev': if(_docViewState.page > 1){ _docViewState.page--; docRerenderMedia(); } break;
       case 'doc-page-next': if(!_docViewState.pages || _docViewState.page < _docViewState.pages){ _docViewState.page++; docRerenderMedia(); } break;
       /* v1.12.0: 2FA + shield data + bank soal soft-delete/backup */

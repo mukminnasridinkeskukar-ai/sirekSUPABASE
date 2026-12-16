@@ -60,7 +60,10 @@
        UNIQUE (race dua perangkat); (3) tombol dev "Reset Seluruh Data"
        dihapus; (4) teks validasi sandi 8 karakter diselaraskan.
    PATCH DATABASE WAJIB JALAN DULU: supabase/14-perbaikan-integritas.sql. */
-var CACHE = 'sirek-v72-supabase';
+/* v2.4.0: cache dinaikkan (v72 → v73) — rebuild backend dokumen (Google Drive
+   via Edge Functions): js/sync.js, js/boot.js, js/app.js, index.html berubah;
+   tombol layar penuh + Unduh terbatas pemilik/superadmin pada viewer dokumen. */
+var CACHE = 'sirek-v73-drive';
 var SHELL = [
   './',
   './index.html',
